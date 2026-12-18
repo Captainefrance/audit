@@ -9,7 +9,8 @@
 import { BRICKS, BRICK_BY_ID } from "../../data/configurateur/bricks";
 import { SCENARIOS } from "../../data/configurateur/attacks";
 import { evaluate, type Attacker, type Run } from "./attack";
-import { effectiveCoverage, issues as computeIssues, redundancyShare, totals, type Issue } from "./model";
+import { FRAMEWORKS, type Framework, type Requirement } from "../../data/configurateur/frameworks";
+import { effectiveCoverage, issues as computeIssues, redundancyShare, score as scoreFull, totals, type Issue } from "./model";
 import type { Config, Level, Range } from "./types";
 
 // ------------------------------------------------------------------ fonctions NIST CSF
@@ -155,3 +156,91 @@ export function weakness(c: Config, list: Issue[] = computeIssues(c)): Weakness 
 }
 
 export { BRICK_BY_ID };
+
+// ------------------------------------------------------------------ référentiels
+
+
+export type ReqStatus = "met" | "partial" | "missing" | "org";
+export function reqStatus(c: Config, r: Requirement): ReqStatus {
+  if (!r.needs) return "org";
+  const ok = r.needs.filter((n) => c.bricks[n.brick].level >= n.min).length;
+  return ok === r.needs.length ? "met" : ok ? "partial" : "missing";
+}
+/** Mesures techniques couvertes / total des mesures techniques. */
+export function coverage(c: Config, f: Framework): { met: number; total: number } {
+  const tech = f.items.filter((r) => r.needs);
+  return { met: tech.filter((r) => reqStatus(c, r) === "met").length, total: tech.length };
+}
+/** Configuration qui satisfait l'exigence (prérequis compris). */
+export function satisfy(c: Config, r: Requirement): Config {
+  const next = structuredClone(c);
+  for (const n of r.needs ?? []) if (next.bricks[n.brick].level < n.min) next.bricks[n.brick] = { ...next.bricks[n.brick], level: n.min };
+  return withPrereqs(next);
+}
+function withPrereqs(c: Config): Config {
+  for (let k = 0; k < 4; k++) {
+    const list = computeIssues(c);
+    if (!list.length) break;
+    for (const i of list) c.bricks[i.rule.needs] = { ...c.bricks[i.rule.needs], level: Math.max(c.bricks[i.rule.needs].level, i.rule.min) as Level };
+  }
+  return c;
+}
+export { FRAMEWORKS };
+
+// ------------------------------------------------------------------ budget
+
+export interface Plan {
+  next: Config;
+  changes: { brick: string; from: Level; to: Level }[];
+  annual: number;
+}
+
+const annualMid = (c: Config) => { const t = totals(c).annual; return (t[0] + t[1]) / 2; };
+
+/**
+ * Meilleure protection pour un budget annuel (heuristique gloutonne) :
+ * au-dessus du budget, on retire d'abord ce qui protège le moins par euro économisé ;
+ * en dessous, on ajoute ce qui protège le plus par euro dépensé, tant que ça rentre.
+ * Valeur d'une configuration : score de protection + 4 points par attaque arrêtée.
+ */
+export function optimize(c: Config, budget: number, attacker: Attacker): Plan {
+  const value = (x: Config) => {
+    const iss = computeIssues(x);
+    const s = scoreOf(x, iss);
+    return s + 4 * resistance(x, attacker, 0).stopped;
+  };
+  let cur = structuredClone(c);
+  let cost = annualMid(cur);
+  let val = value(cur);
+  const step = (dir: -1 | 1) => {
+    let best: { cfg: Config; cost: number; val: number; ratio: number } | null = null;
+    for (const b of BRICKS) {
+      const lvl = cur.bricks[b.id].level;
+      const to = lvl + dir;
+      if (to < 0 || to > 3) continue;
+      let next = structuredClone(cur);
+      next.bricks[b.id] = { ...next.bricks[b.id], level: to as Level };
+      if (dir > 0) next = withPrereqs(next);
+      const nc = annualMid(next);
+      const nv = value(next);
+      if (dir > 0) {
+        if (nc > budget || nv <= val) continue;
+        const ratio = (nv - val) / Math.max(500, nc - cost);
+        if (!best || ratio > best.ratio) best = { cfg: next, cost: nc, val: nv, ratio };
+      } else {
+        const saved = cost - nc;
+        if (saved <= 0) continue;
+        const ratio = Math.max(0, val - nv) / saved;
+        if (!best || ratio < best.ratio) best = { cfg: next, cost: nc, val: nv, ratio };
+      }
+    }
+    if (best) { cur = best.cfg; cost = best.cost; val = best.val; }
+    return !!best;
+  };
+  for (let i = 0; i < 90 && cost > budget; i++) if (!step(-1)) break;
+  for (let i = 0; i < 90; i++) if (!step(1)) break;
+  const changes = BRICKS.filter((b) => cur.bricks[b.id].level !== c.bricks[b.id].level)
+    .map((b) => ({ brick: b.id, from: c.bricks[b.id].level, to: cur.bricks[b.id].level }));
+  return { next: cur, changes, annual: cost };
+}
+const scoreOf = (c: Config, iss: Issue[]) => scoreFull(c, iss).global;

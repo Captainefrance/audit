@@ -500,6 +500,13 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
     paint,
     attack,
     setSim,
+    /** Met en avant des briques (nœuds ou pastilles) ; null pour effacer. */
+    hint: (ids: string[] | null) => {
+      svg.toggleAttribute("data-hinting", !!ids?.length);
+      for (const n of NODES) nodeEls.get(n.id)!.toggleAttribute("data-hint", !!n.brick && !!ids?.includes(n.brick));
+      for (const [b, { g }] of badgeEls) g.toggleAttribute("data-hint", !!ids?.includes(b));
+      for (const [b, { node }] of badgeEls) if (ids?.includes(b)) nodeEls.get(node)!.setAttribute("data-hint", "");
+    },
     /** Nœuds affichés même absents (en pointillé) ; repeindre ensuite. */
     setForced: (ids: Set<string> | null) => { forced = ids; },
     element: svg,

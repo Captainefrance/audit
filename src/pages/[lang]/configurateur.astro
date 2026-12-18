@@ -10,6 +10,7 @@ const lang = Astro.params.lang as Lang;
 const T = ui(lang);
 const modes = [
   { id: "configure", label: T.modeConfigure, ready: true },
+  { id: "analyze", label: T.modeAnalyze, ready: true },
   { id: "simulate", label: T.modeSimulate, ready: true },
 ];
 ---

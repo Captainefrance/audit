@@ -27,7 +27,7 @@ import {
 } from "../../lib/configurateur/model";
 import { SCENARIOS, type Scenario } from "../../data/configurateur/attacks";
 import { ATTACKERS, evaluate, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
-import { FNS, RECOVERY_PRA, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
+import { FNS, FRAMEWORKS, RECOVERY_PRA, coverage, optimize, reqStatus, satisfy, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
 import type { AttackMark } from "./topology";
 import { tx, type BrickDef, type CategoryId, type Config, type Hosting, type Lang, type Level, type Range, type Redundancy } from "../../lib/configurateur/types";
 
@@ -106,6 +106,9 @@ type View =
   | { kind: "how"; focus?: "protection" | "resistance" | "recovery" | "cost" }
   | { kind: "issues" }
   | { kind: "saved" }
+  | { kind: "analyze" }
+  | { kind: "frameworks" }
+  | { kind: "budget" }
   | { kind: "sim" }
   | { kind: "run"; id: string };
 
@@ -541,8 +544,13 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     costBar.staff.style.flexGrow = String(staff || 0.0001);
     costBar.tools.title = `${T.tools} ${money(lang, tools)}`;
     costBar.staff.title = `${T.staff} ${money(lang, staff)}`;
-    tiles.cost.sub.textContent = fill(T.indCostSub, { u: perUser(annual), f: fteFmt(lang, d.totals.fte) });
-    tiles.cost.box.dataset.state = "neutral";
+    if (budget === null) {
+      tiles.cost.sub.textContent = fill(T.indCostSub, { u: perUser(annual), f: fteFmt(lang, d.totals.fte) });
+      tiles.cost.box.dataset.state = "neutral";
+    } else {
+      const within = annual <= budget;
+      state("cost", within, within ? `✓ ${fill(T.budgetShortOk, { b: money(lang, budget) })}` : fill(T.budgetShortOver, { m: money(lang, annual - budget) }));
+    }
     tiles.cost.box.setAttribute("aria-label", `${T.indCost} : ${money(lang, annual)} ${T.perYearUnit}. ${tiles.cost.sub.textContent}`);
 
     // Écarts : flottants après un changement, permanents face à la référence.
@@ -704,6 +712,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     const parent: View =
       view.kind === "brick" ? { kind: "cat", id: BRICK_BY_ID.get(view.id)!.category }
       : mode === "simulate" ? { kind: "sim" }
+      : mode === "analyze" ? { kind: "analyze" }
       : { kind: "home" };
     if (same(parent, view)) return;
     const from = view;
@@ -756,6 +765,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       case "saved": return viewSaved();
       case "sim": return viewSim();
       case "run": return viewRun(view.id);
+      case "analyze": return viewAnalyze();
+      case "frameworks": return viewFrameworks();
+      case "budget": return viewBudget();
     }
   }
 
@@ -1169,9 +1181,147 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     ];
   }
 
+  // ---------------------------------------------------------------- mode Analyser
+
+  const KEY_BUDGET = "cfg:budget:v1";
+  let budget: number | null = ((v) => (typeof v === "number" && v > 0 ? v : null))(store.get<number>(KEY_BUDGET));
+  let frameworkId = FRAMEWORKS[0].id;
+
+  /** Met en avant des briques sur le schéma (survol d'une exigence). */
+  function hint(ids: string[] | null) {
+    for (const [id, n] of nodes) n.classList.toggle("is-hint", !!ids?.includes(id));
+    topology.hint(ids);
+  }
+
+  function viewAnalyze(): Kid[] {
+    const covers = FRAMEWORKS.map((f) => `${tx(f.name, lang)} ${coverage(cfg, f).met}/${coverage(cfg, f).total}`).join(" · ");
+    const annual = mid(derived.totals.annual);
+    const budgetSub = budget === null ? T.budgetNone
+      : annual <= budget ? fill(T.budgetWithin, { b: money(lang, budget), m: money(lang, budget - annual) })
+      : fill(T.budgetOver, { b: money(lang, budget), m: money(lang, annual - budget) });
+    const row = (key: string, title: string, sub: string, desc: string, onclick: () => void) =>
+      el("button", { type: "button", class: "cfg-row cfg-row--tall", "data-key": key, onclick },
+        el("span", { class: "cfg-row-main" },
+          el("span", { class: "cfg-row-title", text: title }),
+          el("span", { class: "cfg-row-desc", text: desc }),
+          el("span", { class: "cfg-row-sub", text: sub }),
+        ),
+        svgIcon(ICON_NEXT),
+      );
+    return [
+      header(T.analyzeTitle, undefined, false),
+      el("p", { class: "cfg-lead", text: T.analyzeLead }),
+      el("div", { class: "cfg-list" },
+        row("view:frameworks", T.frameworks, covers, T.frameworksDesc, () => go({ kind: "frameworks" })),
+        row("view:budget", T.budget, budgetSub, T.budgetDesc, () => go({ kind: "budget" })),
+      ),
+    ];
+  }
+
+  function viewFrameworks(): Kid[] {
+    const f = FRAMEWORKS.find((x) => x.id === frameworkId)!;
+    const cov = coverage(cfg, f);
+    const items = f.items.map((r) => {
+      const st = reqStatus(cfg, r);
+      const chips = (r.needs ?? []).map((n) => {
+        const ok = cfg.bricks[n.brick].level >= n.min;
+        return el("span", { class: "cfg-need", "data-ok": String(ok) },
+          `${tx(BRICK_BY_ID.get(n.brick)!.short, lang)} ≥ ${T.levels[n.min].toLowerCase()}`);
+      });
+      let action: HTMLElement | null = null;
+      if (st === "partial" || st === "missing") {
+        const next = satisfy(cfg, r);
+        const dCost = mid(computeTotals(next).annual) - mid(derived.totals.annual);
+        action = el("button", { type: "button", class: "cfg-fix cfg-fix--accent", "data-key": `req:${f.id}:${r.id}`,
+          text: fill(T.reqFix, { c: `${dCost >= 0 ? "+" : "−"}${money(lang, Math.abs(dCost))}` }) });
+        const changed = BRICKS.filter((b) => next.bricks[b.id].level !== cfg.bricks[b.id].level).map((b) => b.id);
+        action.addEventListener("click", () => { hint(null); commit(next, { pulseIds: changed, message: fill(T.reqDone, { r: tx(r.title, lang) }) }); }, { signal });
+        action.addEventListener("pointerenter", () => preview(next, changed[0]), { signal });
+        action.addEventListener("pointerleave", () => preview(null), { signal });
+      }
+      const li = el("li", { class: "cfg-req", "data-status": st },
+        el("span", { class: "cfg-req-dot", "aria-hidden": "true" }),
+        el("div", { class: "cfg-req-body" },
+          el("p", { class: "cfg-req-title" }, el("span", { class: "cfg-req-ref", text: r.ref }), tx(r.title, lang)),
+          st === "org" ? el("p", { class: "cfg-help", text: T.reqOrg }) : el("p", { class: "cfg-needs" }, chips),
+          action,
+        ),
+      );
+      if (r.needs) {
+        li.addEventListener("pointerenter", () => hint(r.needs!.map((n) => n.brick)), { signal });
+        li.addEventListener("pointerleave", () => hint(null), { signal });
+      }
+      return li;
+    });
+    return [
+      header(T.frameworks),
+      segmented(T.frameworks, "fw", FRAMEWORKS.map((x) => ({ id: x.id, name: tx(x.name, lang) })), frameworkId, (v) => { frameworkId = v; renderPanel("none"); }),
+      el("div", { class: "cfg-cover" },
+        el("p", {}, el("b", { text: `${cov.met}/${cov.total}` }), ` ${T.reqCovered}`),
+        el("span", { class: "cfg-cover-bar", style: `--v:${cov.total ? cov.met / cov.total : 0}`, "aria-hidden": "true" }, el("i")),
+      ),
+      el("ul", { class: "cfg-reqs" }, items),
+      el("p", { class: "cfg-help" }, tx(f.source, lang), " ", el("a", { href: f.url, target: "_blank", rel: "noopener", text: T.reqSource })),
+      el("p", { class: "cfg-note", text: T.reqDisclaimer }),
+    ];
+  }
+
+  function setBudget(v: number | null) {
+    budget = v;
+    store.set(KEY_BUDGET, v);
+    paintHud(derived);
+  }
+
+  function viewBudget(): Kid[] {
+    const annual = mid(derived.totals.annual);
+    const input = el("input", { type: "number", class: "cfg-num cfg-num--wide", min: 1, step: 5, inputmode: "numeric", "data-key": "budget", "aria-label": T.budgetLabel, placeholder: String(Math.round(annual / 1000)) }) as HTMLInputElement;
+    if (budget !== null) input.value = String(Math.round(budget / 1000));
+    input.addEventListener("change", () => {
+      const v = Math.round(+input.value);
+      setBudget(Number.isFinite(v) && v > 0 ? v * 1000 : null);
+      renderPanel("none");
+    }, { signal });
+    const parts: Kid[] = [
+      header(T.budget),
+      el("p", { class: "cfg-lead", text: T.budgetLead }),
+      el("label", { class: "cfg-field cfg-field--inline" }, el("span", { class: "cfg-field-label", text: T.budgetLabel }), el("span", { class: "cfg-budget-in" }, input, el("span", { text: "k€" }))),
+    ];
+    if (budget === null) {
+      parts.push(el("p", { class: "cfg-help", text: fill(T.budgetCurrent, { v: money(lang, annual) }) }));
+      return parts;
+    }
+    const over = annual > budget;
+    parts.push(el("p", { class: `cfg-budget-state ${over ? "is-over" : "is-ok"}`, text: over ? fill(T.budgetOver, { b: money(lang, budget), m: money(lang, annual - budget) }) : fill(T.budgetWithin, { b: money(lang, budget), m: money(lang, budget - annual) }) }));
+
+    const plan = optimize(cfg, budget, attacker);
+    if (!plan.changes.length) {
+      parts.push(el("p", { class: "cfg-help", text: T.budgetOptimal }));
+    } else {
+      const d = derive(plan.next, true);
+      const g = gap(derived, d);
+      const apply = el("button", { type: "button", class: "cfg-btn", "data-key": "budget:apply", text: T.budgetApply });
+      apply.addEventListener("click", () => { preview(null); commit(plan.next, { pulseIds: plan.changes.map((c) => c.brick), message: T.budgetApplied }); }, { signal });
+      apply.addEventListener("pointerenter", () => preview(plan.next), { signal });
+      apply.addEventListener("pointerleave", () => preview(null), { signal });
+      parts.push(el("section", { class: "cfg-plan" },
+        el("p", { class: "cfg-sub", text: over ? T.budgetPlanCut : T.budgetPlanAdd }),
+        el("ul", { class: "cfg-plan-list" }, plan.changes.map((c) => el("li", { "data-dir": c.to > c.from ? "up" : "down" },
+          el("span", { text: tx(BRICK_BY_ID.get(c.brick)!.short, lang) }),
+          el("span", { class: "cfg-plan-lv", text: `${T.levels[c.from]} → ${T.levels[c.to]}` }),
+        ))),
+        el("p", { class: "cfg-plan-gain" },
+          INDS.map((k) => g[k] ? el("span", { "data-dir": g[k]!.dir }, `${T[`ind${cap(k)}` as "indCost"]} ${g[k]!.text}`) : null)),
+        apply,
+      ));
+    }
+    parts.push(el("button", { type: "button", class: "cfg-link", "data-key": "budget:clear", text: T.budgetClear, onclick: () => { setBudget(null); renderPanel("none"); } }));
+    parts.push(el("p", { class: "cfg-note", text: T.budgetNote }));
+    return parts;
+  }
+
   // ---------------------------------------------------------------- mode Simuler
 
-  type Mode = "configure" | "simulate";
+  type Mode = "configure" | "analyze" | "simulate";
   let mode: Mode = "configure";
   let paneBeforeSim: typeof pane = pane;
   const modeBtns = root.querySelectorAll<HTMLButtonElement>("[data-mode]");
@@ -1182,16 +1332,19 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     root.dataset.mode = mode;
     modeBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === mode)));
     viewStack.length = 0;
+    hint(null);
     if (mode === "simulate") {
       paneBeforeSim = pane;
       setPane("network", true, false);
       topology.setSim(true);
       view = { kind: "sim" };
     } else {
-      stopRun();
-      topology.setSim(false);
-      setPane(paneBeforeSim, true, false);
-      view = { kind: "home" };
+      if (topology.element.hasAttribute("data-sim")) {
+        stopRun();
+        topology.setSim(false);
+        setPane(paneBeforeSim, true, false);
+      }
+      view = mode === "analyze" ? { kind: "analyze" } : { kind: "home" };
     }
     renderPanel("forward");
     paintCanvas(cfg);
@@ -1464,7 +1617,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     } else if (mod && !typing && e.key.toLowerCase() === "y") {
       e.preventDefault();
       redo();
-    } else if (e.key === "Escape" && view.kind !== "home" && view.kind !== "sim" && root.contains(t)) {
+    } else if (e.key === "Escape" && view.kind !== "home" && view.kind !== "sim" && view.kind !== "analyze" && root.contains(t)) {
       e.preventDefault();
       if (viewStack.length) back(); else up();
     }
