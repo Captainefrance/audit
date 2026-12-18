@@ -7,6 +7,7 @@ export const fr = {
   "nav.menu": "Menu",
   "nav.about": "À propos",
   "nav.labo": "Labo SOC",
+  "nav.configurator": "Configurateur",
   "home.eyebrow": "Cybersécurité · architecture du SI",
   "home.h1.before": "La sécurité se joue ",
   "home.h1.em": "couche par couche",

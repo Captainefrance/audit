@@ -1,0 +1,75 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { getLangStaticPaths, type Lang } from "../../i18n";
+import { pageTranslations } from "../../i18n/pages";
+import { ui } from "../../lib/configurateur/i18n";
+import "../../styles/configurateur.css";
+
+export const getStaticPaths = getLangStaticPaths;
+const lang = Astro.params.lang as Lang;
+const T = ui(lang);
+const modes = [
+  { id: "configure", label: T.modeConfigure, ready: true },
+  { id: "simulate", label: T.modeSimulate, ready: true },
+];
+---
+
+<BaseLayout title={T.title} description={T.lead} lang={lang} path="/configurateur/" translations={pageTranslations.configurateur}>
+  <div class="cfg" data-cfg data-lang={lang}>
+    <div class="cfg-top">
+      <div class="cfg-heading">
+        <h1 tabindex="-1">{T.title}</h1>
+        <p>{T.lead}</p>
+      </div>
+      <div class="cfg-bar">
+        <label class="cfg-preset">
+          <span>{T.preset}</span>
+          <select data-preset></select>
+        </label>
+        <div class="cfg-modes" role="tablist" aria-label={T.modes}>
+          {modes.map((m) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={m.id === "configure" ? "true" : "false"}
+              aria-disabled={m.ready ? undefined : "true"}
+              title={m.ready ? undefined : T.soon}
+              data-mode={m.id}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <div class="cfg-tools">
+          <button type="button" class="cfg-icon" data-undo aria-label={T.undo} title={`${T.undo} (Ctrl+Z)`} disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5 3.5 9l4 4M4 9h8a4.5 4.5 0 0 1 0 9h-2" /></svg>
+          </button>
+          <button type="button" class="cfg-icon" data-redo aria-label={T.redo} title={`${T.redo} (Ctrl+Maj+Z)`} disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 5 4 4-4 4M16 9H8a4.5 4.5 0 0 0 0 9h2" /></svg>
+          </button>
+          <button type="button" class="cfg-icon" data-open-saved aria-label={T.saved} title={T.saved}>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14l-5-3.5L5 17z" /></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="cfg-body">
+      <div class="cfg-stage">
+        <div class="cfg-canvas" data-canvas></div>
+        <div class="cfg-viewswitch" role="group" aria-label={T.paneLabel}>
+          <button type="button" data-pane-btn="layers" aria-pressed="true">{T.paneLayers}</button>
+          <button type="button" data-pane-btn="network" aria-pressed="false">{T.paneNetwork}</button>
+        </div>
+        <div class="cfg-hud" data-hud role="group" aria-label={T.hudLabel}></div>
+      </div>
+      <aside class="cfg-panel" data-panel aria-live="polite"></aside>
+    </div>
+    <p class="cfg-sr" data-announce aria-live="polite"></p>
+    <noscript><p class="cfg-noscript">{T.noscript}</p></noscript>
+  </div>
+</BaseLayout>
+
+<script>
+  import "../../scripts/configurateur/app";
+</script>
