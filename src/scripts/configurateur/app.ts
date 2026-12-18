@@ -6,7 +6,10 @@
  * fois (aperçu → couche → brique). Calculs : src/lib/configurateur/model.ts.
  */
 import { onPageLoad, reducedMotion } from "../../lib/page-lifecycle";
-import { createTopology } from "./topology";
+import { createTopology, type Tip } from "./topology";
+import { startTour } from "./tour";
+import { attachPanZoom } from "./pan";
+import { NODES } from "../../data/configurateur/topology";
 import { BRICKS, BRICK_BY_ID, CATEGORIES, CATEGORY_BY_ID, bricksOf } from "../../data/configurateur/bricks";
 import { GRADES, NIS2, PRESETS, SECTORS } from "../../data/configurateur/presets";
 import { fill, ui, type UiDict } from "../../lib/configurateur/i18n";
@@ -25,7 +28,8 @@ import {
   type Issue,
 } from "../../lib/configurateur/model";
 import { SCENARIOS, type Scenario } from "../../data/configurateur/attacks";
-import { evaluate, type Run, type StepResult } from "../../lib/configurateur/attack";
+import { ATTACKERS, evaluate, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
+import { FNS, FRAMEWORKS, RECOVERY_PRA, coverage, optimize, reqStatus, satisfy, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
 import type { AttackMark } from "./topology";
 import { tx, type BrickDef, type CategoryId, type Config, type Hosting, type Lang, type Level, type Range, type Redundancy } from "../../lib/configurateur/types";
 
@@ -62,6 +66,7 @@ const svgIcon = (d: string) => {
 const ICON_BACK = "M12 4 6 10l6 6";
 const ICON_NEXT = "m8 4 6 6-6 6";
 const ICON_WARN = "M10 3 18 17H2zM10 8v4M10 14.5v.5";
+const ICON_PIN = "M7 3h6l-1 5 3 3H5l3-3zM10 11v6";
 
 const clone = (c: Config): Config => structuredClone(c);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -100,11 +105,18 @@ type View =
   | { kind: "profile" }
   | { kind: "cat"; id: CategoryId }
   | { kind: "brick"; id: string }
-  | { kind: "how"; focus?: "score" | "cost" | "fte" }
+  | { kind: "how"; focus?: "protection" | "resistance" | "recovery" | "cost" }
   | { kind: "issues" }
   | { kind: "saved" }
+  | { kind: "analyze" }
+  | { kind: "frameworks" }
+  | { kind: "budget" }
   | { kind: "sim" }
   | { kind: "run"; id: string };
+
+/** Scénario demandé par lien (?sim=…) en attente du montage définitif. */
+let pendingDeep: string | null = null;
+const KEY_TOUR = "cfg:tour:v1";
 
 function mount(root: HTMLElement, signal: AbortSignal) {
   const lang = (root.dataset.lang as Lang) ?? "fr";
@@ -130,10 +142,24 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
   // ---------------------------------------------------------------- dérivés
 
+  const KEY_ATTACKER = "cfg:attacker:v1";
+  let attacker: Attacker = ((a) => (ATTACKERS.includes(a as Attacker) ? (a as Attacker) : "opportunist"))(store.get<string>(KEY_ATTACKER));
+
+  type Derived = ReturnType<typeof derive>;
   let derived = derive(cfg);
-  function derive(c: Config) {
+  /** Tout ce que les indicateurs affichent. `light` : sans le point faible (aperçu au survol). */
+  function derive(c: Config, light = false) {
     const iss = computeIssues(c);
-    return { issues: iss, score: computeScore(c, iss), totals: computeTotals(c) };
+    const sc = computeScore(c, iss);
+    return {
+      issues: iss,
+      score: sc,
+      totals: computeTotals(c),
+      fns: functions(c, iss),
+      res: resistance(c, attacker, sc.target),
+      rec: recovery(c),
+      weak: light ? ({ fn: "protect", value: 100 } as Weakness) : weakness(c, iss),
+    };
   }
 
   const levelName = (b: BrickDef, l: Level) => (l === 0 ? T.levelAbsent : tx(b.levels[l - 1].name, lang));
@@ -145,12 +171,14 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   const layerEls = new Map<CategoryId, HTMLElement>();
 
   function buildCanvas() {
+    // La vue Couches est rendue au build ; le script la reprend telle quelle (sinon il la construit).
+    const ssr = canvas.querySelector<HTMLElement>('[data-pane="layers"]');
     const nodeFor = (b: BrickDef) => {
-      const n = el("button", { type: "button", class: "cfg-node", "data-brick": b.id },
+      const n = (ssr?.querySelector<HTMLButtonElement>(`.cfg-node[data-brick="${b.id}"]`) ?? el("button", { type: "button", class: "cfg-node", "data-brick": b.id },
         el("span", { class: "cfg-node-name", text: tx(b.short, lang) }),
         el("span", { class: "cfg-pips", "aria-hidden": "true" }, el("i"), el("i"), el("i")),
         el("span", { class: "cfg-node-warn", "aria-hidden": "true" }, svgIcon(ICON_WARN)),
-      ) as HTMLButtonElement;
+      )) as HTMLButtonElement;
       n.addEventListener("click", () => go({ kind: "brick", id: b.id }), { signal });
       n.addEventListener("pointerenter", () => hoverCat(b.category), { signal });
       nodes.set(b.id, n);
@@ -158,6 +186,13 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     };
     const layer = (cid: CategoryId) => {
       const c = CATEGORY_BY_ID.get(cid)!;
+      const pre = ssr?.querySelector<HTMLElement>(`.cfg-layer[data-cat="${cid}"]`);
+      if (pre) {
+        bricksOf(cid).forEach(nodeFor);
+        pre.querySelector("button")!.addEventListener("click", () => go({ kind: "cat", id: cid }), { signal });
+        layerEls.set(cid, pre);
+        return pre;
+      }
       const s = el("section", { class: "cfg-layer", "data-cat": cid },
         el("button", { type: "button", class: "cfg-layer-label", "data-open-cat": cid },
           el("span", { text: tx(c.name, lang) }),
@@ -171,7 +206,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     };
     const stack = CATEGORIES.filter((c) => !c.transverse).map((c) => layer(c.id));
     const rail = CATEGORIES.filter((c) => c.transverse).map((c) => layer(c.id));
-    const layersPane = el("div", { class: "cfg-pane", "data-pane": "layers" },
+    const layersPane = ssr ?? el("div", { class: "cfg-pane", "data-pane": "layers" },
       el("div", { class: "cfg-map" },
         el("div", { class: "cfg-main" },
           el("div", { class: "cfg-internet" }, el("span", { text: T.internet })),
@@ -181,17 +216,45 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       ),
     );
     const networkPane = el("div", { class: "cfg-pane cfg-pane--network", "data-pane": "network" });
-    canvas.replaceChildren(layersPane, networkPane);
+    canvas.querySelectorAll('[data-pane="network"]').forEach((e) => e.remove());
+    if (ssr) canvas.append(networkPane);
+    else canvas.replaceChildren(layersPane, networkPane);
     canvas.addEventListener("pointerleave", () => hoverCat(null), { signal });
     topology = createTopology(networkPane, {
       lang,
       signal,
+      motion,
       onBrick: (id) => mode === "configure" && go({ kind: "brick", id }),
       onCat: (id) => mode === "configure" && go({ kind: "cat", id: id as CategoryId }),
       levelLabel: (id) => levelName(BRICK_BY_ID.get(id)!, cfg.bricks[id].level),
+      tip: nodeTip,
+      sub: (id, c) => (id === "postes" ? fill(T.nodePostes, { n: nf(lang).format(c.users) }) : id === "branches" ? `× ${c.sites - 1}` : ""),
       warnLabel: T.prereqTitle,
-      legendLabel: T.flows,
+      legend: { title: T.legendTitle, flows: T.flows, nodes: T.legendNodes, levels: [T.levels[1], T.levels[2], T.levels[3]], redundant: T.red_ha, warn: T.prereqTitle, hidden: T.legendHidden },
     });
+    networkPane.dataset.zoomHint = T.zoomHint;
+    attachPanZoom(networkPane, topology.element, { signal, resetLabel: T.zoomReset, motion });
+  }
+
+  /** Infobulle d'un nœud de la vue réseau : l'essentiel sans ouvrir le panneau. */
+  function nodeTip(id: string, isBadge: boolean): Tip | null {
+    const brickId = isBadge ? id : NODES.find((n) => n.id === id)?.brick;
+    if (brickId) {
+      const b = BRICK_BY_ID.get(brickId)!;
+      const st = cfg.bricks[brickId];
+      const lines = [levelName(b, st.level) + (st.level && st.red === "ha" ? ` · ${T.red_ha}` : st.level && st.red === "multi" ? ` · ${T.red_multi}` : "")];
+      if (st.level) lines.push(fill(T.perYear, { v: `≈ ${money(lang, mid(brickCost(b, st, cfg).annual))}` }));
+      const iss = issuesOf(derived.issues, brickId)[0];
+      return { title: tx(b.name, lang), lines, warn: iss ? tx(iss.rule.why, lang) : undefined };
+    }
+    const lvl = (b: string) => `${tx(BRICK_BY_ID.get(b)!.short, lang)} ${T.levels[cfg.bricks[b].level].toLowerCase()}`;
+    switch (id) {
+      case "postes": return { title: fill(T.nodePostes, { n: nf(lang).format(cfg.users) }), lines: [["edr", "patch", "mdm"].map(lvl).join(" · ")] };
+      case "branches": return { title: fill(T.nodeBranches, { n: cfg.sites - 1 }), lines: [lvl("wan")] };
+      case "remoteUsers": return { title: T.nodeRemote, lines: [lvl("remote"), lvl("mfa")] };
+      case "dmz": return { title: T.nodeDmz, lines: [lvl("waf"), lvl("ddos")] };
+      default: return null;
+    }
   }
 
   // ---------------------------------------------------------------- vue couches / réseau
@@ -200,16 +263,80 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   let pane: "layers" | "network" = store.get<string>(KEY_PANE) === "network" ? "network" : "layers";
   const paneBtns = root.querySelectorAll<HTMLButtonElement>("[data-pane-btn]");
   function setPane(next: typeof pane, animate = true, persist = true) {
+    const before = animate && motion && next !== pane ? snapshot() : null;
     pane = next;
     if (persist) store.set(KEY_PANE, pane);
     paneBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.paneBtn === pane)));
-    canvas.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => {
-      const on = p.dataset.pane === pane;
-      p.hidden = !on;
-      if (on && animate && motion) p.animate([{ opacity: 0, transform: "scale(.985)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: "cubic-bezier(.2,.7,.3,1)" });
-    });
+    canvas.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== pane; });
     canvas.scrollTop = 0;
+    if (before) morph(before);
+    else if (animate && motion) canvas.querySelector<HTMLElement>(`[data-pane="${pane}"]`)!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
   }
+
+  const topologyBadge = (id: string) => !NODES.some((n) => n.brick === id);
+  /** Élément qui représente une brique dans la vue affichée (null si elle n'y est pas dessinée). */
+  const brickElIn = (id: string): Element | null => (pane === "layers" ? nodes.get(id) ?? null : topology.brickEl(id));
+  const rectOf = (e: Element) => (e.querySelector(":scope > .topo-box") ?? e).getBoundingClientRect();
+  function snapshot() {
+    const m = new Map<string, DOMRect>();
+    for (const b of BRICKS) {
+      const e = brickElIn(b.id);
+      if (!e) continue;
+      const r = rectOf(e);
+      if (r.width) m.set(b.id, r);
+    }
+    return m;
+  }
+  /**
+   * Bascule couches ↔ réseau : chaque brique glisse de sa place dans l'ancienne vue vers sa place
+   * dans la nouvelle ; le décor (zones, flux, cadres des couches) apparaît ensuite.
+   */
+  function morph(before: Map<string, DOMRect>) {
+    const target = canvas.querySelector<HTMLElement>(`[data-pane="${pane}"]`)!;
+    const ctm = pane === "network" ? topology.element.getScreenCTM() : null;
+    const k = ctm ? ctm.a : 1;
+    let i = 0;
+    for (const [id, from] of before) {
+      const e = brickElIn(id) as HTMLElement | SVGElement | null;
+      if (!e) continue;
+      const to = rectOf(e);
+      if (!to.width) continue;
+      const dx = (from.left + from.width / 2 - (to.left + to.width / 2)) / k;
+      const dy = (from.top + from.height / 2 - (to.top + to.height / 2)) / k;
+      // Les pastilles (EDR, MFA…) sortent de leur brique sans être étirées à sa taille.
+      const badge = e.classList.contains("topo-badge") || (pane === "layers" && !!topologyBadge(id));
+      const sx = badge ? 1 : Math.min(1.4, Math.max(0.6, from.width / to.width));
+      const sy = badge ? 1 : Math.min(1.4, Math.max(0.6, from.height / to.height));
+      e.animate([{ translate: `${dx}px ${dy}px`, scale: `${sx} ${sy}`, opacity: badge ? 0 : 1 }, { translate: "0 0", scale: "1 1", opacity: 1 }],
+        { duration: 560, delay: Math.min(i++, 20) * 8, easing: "cubic-bezier(.3,.7,.2,1)", fill: "backwards" });
+    }
+    const decor = pane === "network"
+      ? target.querySelectorAll(".topo-zones, .topo-flows, .topo-node:not([data-node-brick]), .topo-help")
+      : target.querySelectorAll(".cfg-layer-label, .cfg-internet, .cfg-rail-label");
+    decor.forEach((d) => d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, delay: 260, easing: "ease-out", fill: "backwards" }));
+    if (pane === "layers") {
+      target.querySelectorAll(".cfg-layer").forEach((l) => l.animate([{ borderColor: "transparent", backgroundColor: "transparent", boxShadow: "none" }, {}], { duration: 380, delay: 200, easing: "ease-out", fill: "backwards" }));
+    }
+  }
+  // Plein écran : schéma et panneau ensemble.
+  const fsBtn = q<HTMLButtonElement>("[data-fullscreen]");
+  const body = q(".cfg-body");
+  if (document.fullscreenEnabled) {
+    fsBtn.hidden = false;
+    fsBtn.addEventListener("click", () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void body.requestFullscreen().catch(() => {});
+    }, { signal });
+    document.addEventListener("fullscreenchange", () => {
+      const on = document.fullscreenElement === body;
+      fsBtn.setAttribute("aria-pressed", String(on));
+      const label = on ? T.fullscreenExit : T.fullscreen;
+      fsBtn.setAttribute("aria-label", label);
+      fsBtn.title = label;
+    }, { signal });
+    signal.addEventListener("abort", () => { if (document.fullscreenElement === body) void document.exitFullscreen(); });
+  }
+
   paneBtns.forEach((b) => b.addEventListener("click", () => setPane(b.dataset.paneBtn as typeof pane), { signal }));
 
   function hoverCat(id: CategoryId | null) {
@@ -260,109 +387,250 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
   // ---------------------------------------------------------------- indicateurs
 
-  const hudEls = {} as Record<"score" | "cost" | "fte", { v: HTMLElement; sub: HTMLElement; delta: HTMLElement }> & {
-    meterFill: HTMLElement; meterTarget: HTMLElement; issues: HTMLButtonElement; scoreBox: HTMLElement;
-  };
-  const shown = { score: 0, cost: 0, fte: 0 };
+  type Ind = "protection" | "resistance" | "recovery" | "cost";
+  const INDS: readonly Ind[] = ["protection", "resistance", "recovery", "cost"];
+  interface Tile { box: HTMLElement; v: HTMLElement; delta: HTMLElement; sub: HTMLElement; ref: HTMLElement; viz: HTMLElement }
+  const tiles = {} as Record<Ind, Tile>;
+  let weakBtn!: HTMLButtonElement;
+  let issuesBtn!: HTMLButtonElement;
+  let refChip!: HTMLElement;
+  let pinBtn!: HTMLButtonElement;
+  const gauge = { fill: el("i", { class: "cfg-gauge-fill" }), target: el("i", { class: "cfg-gauge-target" }) };
+  const resDots = el("span", { class: "cfg-res-dots", "aria-hidden": "true" });
+  const recBar = { range: el("i", { class: "cfg-rec-range" }), goal: el("i", { class: "cfg-rec-goal" }) };
+  const costBar = { tools: el("i", { class: "cfg-split-a" }), staff: el("i", { class: "cfg-split-b" }) };
+
+  /** Repères de taille sur la jauge de protection (59) : score des profils de référence. */
+  const MARKS = ["tpe", "pme", "eti", "group"].map((id) => {
+    const p = PRESETS.find((x) => x.id === id)!;
+    return { id, name: id === "group" ? T.markGroup : tx(p.name, lang), v: computeScore(configFromPreset(p)).global };
+  });
+
+  /** Échelle logarithmique du délai de reprise : de 2 h à 2 mois. */
+  const REC_MIN = 2 / 24;
+  const REC_MAX = 60;
+  const recPos = (d: number) => Math.min(1, Math.max(0, Math.log(Math.max(d, REC_MIN) / REC_MIN) / Math.log(REC_MAX / REC_MIN)));
 
   function buildHud() {
-    const metric = (key: "score" | "cost" | "fte", label: string, extra?: Node) => {
+    const tile = (key: Ind, label: string, viz: HTMLElement, unit?: string) => {
       const v = el("b");
-      const sub = el("span", { class: "cfg-metric-sub" });
       const delta = el("span", { class: "cfg-delta", "aria-hidden": "true" });
-      hudEls[key] = { v, sub, delta };
-      const btn = el("button", { type: "button", class: "cfg-metric", "data-metric": key },
-        el("span", { class: "cfg-metric-k", text: label }),
-        el("span", { class: "cfg-metric-v" }, v, delta),
-        extra ?? null,
+      const sub = el("span", { class: "cfg-ind-sub" });
+      const ref = el("span", { class: "cfg-ind-ref" });
+      const box = el("button", { type: "button", class: "cfg-ind", "data-ind": key },
+        el("span", { class: "cfg-ind-k", text: label }),
+        el("span", { class: "cfg-ind-v" }, v, unit ? el("span", { class: "cfg-ind-unit", text: unit }) : null, delta),
+        viz,
         sub,
+        ref,
       );
-      btn.addEventListener("click", () => go({ kind: "how", focus: key }), { signal });
-      return btn;
+      box.addEventListener("click", () => go({ kind: "how", focus: key }), { signal });
+      tiles[key] = { box, v, delta, sub, ref, viz };
+      return box;
     };
-    hudEls.meterFill = el("i", { class: "cfg-meter-fill" });
-    hudEls.meterTarget = el("i", { class: "cfg-meter-target" });
-    const meter = el("span", { class: "cfg-meter", "aria-hidden": "true" }, hudEls.meterFill, hudEls.meterTarget);
-    const scoreBtn = metric("score", T.score, meter);
-    hudEls.scoreBox = scoreBtn;
-    hudEls.issues = el("button", { type: "button", class: "cfg-issues-btn" }, svgIcon(ICON_WARN), el("span")) as HTMLButtonElement;
-    hudEls.issues.addEventListener("click", () => go({ kind: "issues" }), { signal });
-    hud.replaceChildren(scoreBtn, metric("cost", T.cost), metric("fte", T.fte), hudEls.issues);
+    const gaugeEl = el("span", { class: "cfg-gauge", "aria-hidden": "true" },
+      el("span", { class: "cfg-gauge-track" }, gauge.fill, gauge.target,
+        MARKS.map((m) => el("i", { class: "cfg-gauge-mark", style: `--v:${m.v / 100}` }))),
+      el("span", { class: "cfg-gauge-labels" }, MARKS.map((m) => el("span", { style: `--v:${m.v / 100}`, text: m.name }))),
+    );
+    const recEl = el("span", { class: "cfg-rec", "aria-hidden": "true" }, el("span", { class: "cfg-rec-track" }, recBar.range, recBar.goal));
+    const costEl = el("span", { class: "cfg-split", "aria-hidden": "true" }, costBar.tools, costBar.staff);
+
+    weakBtn = el("button", { type: "button", class: "cfg-weak" }) as HTMLButtonElement;
+    weakBtn.addEventListener("pointerenter", () => { const f = derived.weak.fix; if (f) preview(f.next, f.brick); }, { signal });
+    weakBtn.addEventListener("pointerleave", () => preview(null), { signal });
+    weakBtn.addEventListener("focus", () => { const f = derived.weak.fix; if (f) preview(f.next, f.brick); }, { signal });
+    weakBtn.addEventListener("blur", () => preview(null), { signal });
+    weakBtn.addEventListener("click", () => { const f = derived.weak.fix; preview(null); if (f) go({ kind: "brick", id: f.brick }); }, { signal });
+    issuesBtn = el("button", { type: "button", class: "cfg-issues-btn" }, svgIcon(ICON_WARN), el("span")) as HTMLButtonElement;
+    issuesBtn.addEventListener("click", () => go({ kind: "issues" }), { signal });
+    refChip = el("span", { class: "cfg-ref-chip" });
+    pinBtn = el("button", { type: "button", class: "cfg-pin" }, svgIcon(ICON_PIN), el("span")) as HTMLButtonElement;
+    pinBtn.addEventListener("click", togglePin, { signal });
+
+    hud.replaceChildren(
+      el("div", { class: "cfg-hud-tiles" },
+        tile("protection", T.indProtection, gaugeEl, "/100"),
+        tile("resistance", T.indResistance, resDots),
+        tile("recovery", T.indRecovery, recEl),
+        tile("cost", T.indCost, costEl, T.perYearUnit),
+      ),
+      el("div", { class: "cfg-hud-foot" }, weakBtn, el("span", { class: "cfg-hud-spacer" }), issuesBtn, refChip, pinBtn),
+    );
   }
 
+  // Référence épinglée (60) : les indicateurs affichent en permanence l'écart avec elle.
+  const KEY_REF = "cfg:ref:v1";
+  let ref: { name: string; cfg: Config; d: Derived } | null = (() => {
+    const r = store.get<{ name: string; cfg: Config }>(KEY_REF);
+    const c = r && normalize(r.cfg);
+    return c ? { name: r!.name, cfg: c, d: derive(c) } : null;
+  })();
+  function togglePin() {
+    if (ref) { ref = null; store.set(KEY_REF, null); say(T.refRemoved); }
+    else {
+      const m = matchingPreset(cfg);
+      const name = m ? tx(m.name, lang) : T.refCurrent;
+      ref = { name, cfg: clone(cfg), d: derived };
+      store.set(KEY_REF, { name, cfg });
+      say(fill(T.refPinned, { name }));
+      if (motion) hud.querySelectorAll(".cfg-ind-ref").forEach((e) => e.animate([{ opacity: 0, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "ease-out" }));
+    }
+    paintHud(derived);
+  }
+
+  const shown = { protection: 0, cost: 0 };
   const counters = new Map<string, number>();
   function countTo(key: keyof typeof shown, to: number, render: (v: number) => string) {
-    const target = hudEls[key].v;
+    const target = tiles[key].v;
     const from = shown[key];
     shown[key] = to;
     cancelAnimationFrame(counters.get(key) ?? 0);
     if (!motion || from === to) { target.textContent = render(to); return; }
     const t0 = performance.now();
-    const dur = 480;
     const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / dur);
-      const e = 1 - Math.pow(1 - p, 3);
-      target.textContent = render(from + (to - from) * e);
+      const p = Math.min(1, (now - t0) / 480);
+      target.textContent = render(from + (to - from) * (1 - Math.pow(1 - p, 3)));
       if (p < 1) counters.set(key, requestAnimationFrame(step));
     };
     counters.set(key, requestAnimationFrame(step));
   }
 
-  function paintHud(d = derived, opts: { animate?: boolean; previewOf?: typeof derived } = {}) {
-    const p = opts.previewOf;
-    const sc = p ?? d;
-    // Valeurs principales : toujours la configuration réelle ; l'aperçu n'affiche que l'écart.
-    if (!p) {
-      const prev = { ...shown };
-      countTo("score", d.score.global, (v) => String(Math.round(v)));
-      countTo("cost", mid(d.totals.annual), (v) => fill(T.costApprox, { v: money(lang, v) }));
-      countTo("fte", d.totals.fte, (v) => fill(T.fteValue, { v: fteFmt(lang, v) }));
-      hudEls.score.sub.textContent = fill(T.target, { v: d.score.target });
-      hudEls.cost.sub.textContent = fill(T.perYear, { v: moneyRange(lang, d.totals.annual) });
-      hudEls.fte.sub.textContent = `${money(lang, d.totals.fte * cfg.assumptions.fteCost)}/an`;
-      hudEls.meterFill.style.setProperty("--v", String(d.score.global / 100));
-      hudEls.meterTarget.style.setProperty("--v", String(d.score.target / 100));
-      hudEls.scoreBox.dataset.below = d.score.global < d.score.target ? "true" : "false";
-      if (opts.animate) {
-        floatDelta("score", d.score.global - prev.score, (v) => `${v > 0 ? "+" : ""}${v}`, true);
-        floatDelta("cost", mid(d.totals.annual) - prev.cost, (v) => `${v > 0 ? "+" : "−"}${money(lang, Math.abs(v))}`, false, 500);
-        floatDelta("fte", d.totals.fte - prev.fte, (v) => `${v > 0 ? "+" : "−"}${fteFmt(lang, Math.abs(v))}`, false, 0.05);
-      } else clearDeltas();
-    } else {
-      showDelta("score", sc.score.global - derived.score.global, (v) => `${v > 0 ? "+" : ""}${v}`, true);
-      showDelta("cost", mid(sc.totals.annual) - mid(derived.totals.annual), (v) => `${v > 0 ? "+" : "−"}${money(lang, Math.abs(v))}`, false, 500);
-      showDelta("fte", sc.totals.fte - derived.totals.fte, (v) => `${v > 0 ? "+" : "−"}${fteFmt(lang, Math.abs(v))}`, false, 0.05);
-    }
-    const n = sc.issues.length;
-    hudEls.issues.hidden = n === 0;
-    hudEls.issues.querySelector("span")!.textContent = String(n);
-    hudEls.issues.setAttribute("aria-label", fill(T.issues, { n }));
+  /** Coût par utilisateur, arrondi à 10 € (« 1 590 € »). */
+  const perUser = (annual: number) => {
+    const v = annual / Math.max(1, cfg.users);
+    return v >= 10000 ? money(lang, v) : `${nf(lang).format(Math.round(v / 10) * 10)} €`;
+  };
+  const midDays = (d: Derived) => (d.rec.days[0] + d.rec.days[1]) / 2;
+  const signed = (v: number, f: (a: number) => string) => `${v > 0 ? "+" : "−"}${f(Math.abs(v))}`;
+  /** Écart entre deux états pour chaque indicateur : texte et sens (meilleur, moins bon, neutre). */
+  function gap(a: Derived, b: Derived): Record<Ind, { text: string; dir: "up" | "down" | "cost" } | null> {
+    const dp = b.score.global - a.score.global;
+    const dr = b.res.stopped - a.res.stopped;
+    const dd = midDays(b) - midDays(a);
+    const dc = mid(b.totals.annual) - mid(a.totals.annual);
+    return {
+      protection: dp ? { text: signed(dp, String), dir: dp > 0 ? "up" : "down" } : null,
+      resistance: dr ? { text: signed(dr, String), dir: dr > 0 ? "up" : "down" } : null,
+      recovery: Math.abs(dd) > 0.01 ? { text: `→ ${formatDays(b.rec.days, lang)}`, dir: dd < 0 ? "up" : "down" } : null,
+      cost: Math.abs(dc) >= 500 ? { text: signed(dc, (v) => money(lang, v)), dir: "cost" } : null,
+    };
   }
 
-  function clearDeltas() {
-    for (const k of ["score", "cost", "fte"] as const) {
-      const d = hudEls[k].delta;
-      d.textContent = "";
-      d.className = "cfg-delta";
+  function paintHud(d = derived, opts: { animate?: boolean; previewOf?: Derived } = {}) {
+    const p = opts.previewOf;
+    if (p) {
+      // Aperçu : les valeurs restent celles de la configuration réelle, l'écart s'affiche à côté.
+      const g = gap(d, p);
+      for (const k of INDS) setDelta(k, g[k], "is-static");
+      paintIssues(p);
+      return;
     }
+    const prev = prevDerived;
+    prevDerived = d;
+    const sc = d.score;
+
+    // Protection
+    countTo("protection", sc.global, (v) => String(Math.round(v)));
+    gauge.fill.style.setProperty("--v", String(sc.global / 100));
+    gauge.target.style.setProperty("--v", String(sc.target / 100));
+    const pOk = sc.global >= sc.target;
+    state("protection", pOk, pOk ? fill(T.indTargetMet, { v: sc.target }) : fill(T.indTargetGap, { v: sc.target, d: sc.target - sc.global }));
+    tiles.protection.box.setAttribute("aria-label", `${T.indProtection} ${sc.global}/100. ${tiles.protection.sub.textContent}`);
+
+    // Résistance
+    const r = d.res;
+    tiles.resistance.v.textContent = `${r.stopped}/${r.total}`;
+    resDots.replaceChildren(...r.runs.map((x) => el("i", { "data-o": x.run.outcome })));
+    const rOk = r.stopped >= r.goal;
+    state("resistance", rOk, `${rOk ? "✓ " : ""}${fill(T.indResGoal, { g: r.goal, a: T[`attacker_${attacker}`] })}`);
+    tiles.resistance.box.setAttribute("aria-label", `${T.indResistance} : ${fill(T.indResValue, { n: r.stopped, t: r.total })}. ${tiles.resistance.sub.textContent}`);
+
+    // Reprise
+    tiles.recovery.v.textContent = formatDays(d.rec.days, lang);
+    recBar.range.style.setProperty("--a", String(recPos(d.rec.days[0])));
+    recBar.range.style.setProperty("--b", String(recPos(d.rec.days[1])));
+    recBar.goal.style.setProperty("--v", String(recPos(d.rec.goal)));
+    state("recovery", d.rec.ok, `${d.rec.ok ? "✓ " : ""}${fill(T.indRecGoal, { v: formatDays([d.rec.goal, d.rec.goal], lang).replace("≈ ", "") })}`);
+    tiles.recovery.box.setAttribute("aria-label", `${T.indRecovery} : ${tiles.recovery.v.textContent}. ${tiles.recovery.sub.textContent}`);
+
+    // Coût
+    const annual = mid(d.totals.annual);
+    countTo("cost", annual, (v) => `≈ ${money(lang, v)}`);
+    const staff = d.totals.fte * cfg.assumptions.fteCost;
+    const tools = Math.max(0, annual - staff);
+    costBar.tools.style.flexGrow = String(tools || 0.0001);
+    costBar.staff.style.flexGrow = String(staff || 0.0001);
+    costBar.tools.title = `${T.tools} ${money(lang, tools)}`;
+    costBar.staff.title = `${T.staff} ${money(lang, staff)}`;
+    if (budget === null) {
+      tiles.cost.sub.textContent = fill(T.indCostSub, { u: perUser(annual), f: fteFmt(lang, d.totals.fte) });
+      tiles.cost.box.dataset.state = "neutral";
+    } else {
+      const within = annual <= budget;
+      state("cost", within, within ? `✓ ${fill(T.budgetShortOk, { b: money(lang, budget) })}` : fill(T.budgetShortOver, { m: money(lang, annual - budget) }));
+    }
+    tiles.cost.box.setAttribute("aria-label", `${T.indCost} : ${money(lang, annual)} ${T.perYearUnit}. ${tiles.cost.sub.textContent}`);
+
+    // Écarts : flottants après un changement, permanents face à la référence.
+    const g = prev && opts.animate ? gap(prev, d) : null;
+    for (const k of INDS) setDelta(k, g?.[k] ?? null, "is-float");
+    const rg = ref ? gap(ref.d, d) : null;
+    for (const k of INDS) {
+      const e = tiles[k].ref;
+      const x = rg?.[k];
+      e.hidden = !ref;
+      e.textContent = ref ? (x ? `${T.refShort} ${x.text}` : `${T.refShort} =`) : "";
+      e.dataset.dir = x?.dir ?? "";
+    }
+    refChip.hidden = !ref;
+    refChip.textContent = ref ? fill(T.refChip, { name: ref.name }) : "";
+    pinBtn.setAttribute("aria-pressed", String(!!ref));
+    const pinLabel = ref ? T.refUnpin : T.refPin;
+    pinBtn.setAttribute("aria-label", pinLabel);
+    pinBtn.title = pinLabel;
+    pinBtn.querySelector("span")!.textContent = ref ? "" : T.refPinShort;
+
+    // Point faible (58)
+    const w = d.weak;
+    const fnName = T[`fn_${w.fn}`];
+    if (!w.fix || w.value >= 85) {
+      weakBtn.replaceChildren(el("span", { class: "cfg-weak-k", text: T.weakNone }));
+      weakBtn.disabled = true;
+    } else {
+      weakBtn.disabled = false;
+      const b = BRICK_BY_ID.get(w.fix.brick)!;
+      weakBtn.replaceChildren(
+        el("span", { class: "cfg-weak-k", text: T.weakTitle }),
+        el("b", { text: `${fnName} ${w.value}/100` }),
+        el("span", { class: "cfg-weak-fix", text: fill(T.weakFix, { b: tx(b.short, lang), l: T.levels[w.fix.level], c: signed(w.fix.cost, (v) => money(lang, v)) }) }),
+        svgIcon(ICON_NEXT),
+      );
+    }
+    paintIssues(d);
   }
-  function deltaClass(v: number, higherIsBetter: boolean) {
-    if (v === 0) return "";
-    return higherIsBetter === v > 0 ? "is-up" : "is-down";
+  let prevDerived: Derived | null = null;
+
+  function paintIssues(d: Derived) {
+    const n = d.issues.length;
+    issuesBtn.hidden = n === 0;
+    issuesBtn.querySelector("span")!.textContent = String(n);
+    issuesBtn.setAttribute("aria-label", fill(T.issues, { n }));
+    issuesBtn.title = fill(T.issues, { n });
   }
-  function showDelta(k: "score" | "cost" | "fte", v: number, f: (v: number) => string, higherIsBetter: boolean, eps = 0) {
-    const d = hudEls[k].delta;
-    if (Math.abs(v) <= eps) { d.textContent = ""; d.className = "cfg-delta"; return; }
-    d.textContent = f(v);
-    d.className = `cfg-delta is-static ${higherIsBetter ? deltaClass(v, true) : "is-cost"}`;
+
+  function state(k: Ind, ok: boolean, text: string) {
+    tiles[k].box.dataset.state = ok ? "ok" : "below";
+    tiles[k].sub.textContent = text;
   }
-  function floatDelta(k: "score" | "cost" | "fte", v: number, f: (v: number) => string, higherIsBetter: boolean, eps = 0) {
-    const d = hudEls[k].delta;
-    d.className = "cfg-delta";
-    if (Math.abs(v) <= eps || !motion) { d.textContent = ""; return; }
-    d.textContent = f(v);
-    void d.offsetWidth; // relance l'animation
-    d.className = `cfg-delta is-float ${higherIsBetter ? deltaClass(v, true) : "is-cost"}`;
+
+  function setDelta(k: Ind, g: { text: string; dir: string } | null, kind: "is-static" | "is-float") {
+    const e = tiles[k].delta;
+    e.className = "cfg-delta";
+    if (!g || (kind === "is-float" && !motion)) { e.textContent = ""; return; }
+    e.textContent = g.text;
+    void e.offsetWidth; // relance l'animation
+    e.className = `cfg-delta ${kind} is-${g.dir}`;
   }
 
   // ---------------------------------------------------------------- historique
@@ -463,6 +731,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     const parent: View =
       view.kind === "brick" ? { kind: "cat", id: BRICK_BY_ID.get(view.id)!.category }
       : mode === "simulate" ? { kind: "sim" }
+      : mode === "analyze" ? { kind: "analyze" }
       : { kind: "home" };
     if (same(parent, view)) return;
     const from = view;
@@ -515,6 +784,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       case "saved": return viewSaved();
       case "sim": return viewSim();
       case "run": return viewRun(view.id);
+      case "analyze": return viewAnalyze();
+      case "frameworks": return viewFrameworks();
+      case "budget": return viewBudget();
     }
   }
 
@@ -533,14 +805,12 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const bs = bricksOf(c.id);
       const on = bs.filter((b) => cfg.bricks[b.id].level > 0).length;
       const warn = derived.issues.some((i) => BRICK_BY_ID.get(i.rule.brick)!.category === c.id);
-      const v = derived.score.byCategory[c.id];
       const row = el("button", { type: "button", class: "cfg-row", "data-key": `cat:${c.id}`, onclick: () => go({ kind: "cat", id: c.id }) },
         el("span", { class: "cfg-row-main" },
           el("span", { class: "cfg-row-title" }, tx(c.name, lang), warn ? el("span", { class: "cfg-dot", title: T.prereqTitle }) : null),
           el("span", { class: "cfg-row-sub", text: fill(T.inPlace, { n: on, t: bs.length }) }),
         ),
-        meter(v),
-        el("span", { class: "cfg-row-num", text: String(v) }),
+        el("span", { class: "cfg-levelbar", "aria-hidden": "true" }, bs.map((b) => el("i", { "data-level": cfg.bricks[b.id].level }))),
         svgIcon(ICON_NEXT),
       );
       row.addEventListener("pointerenter", () => hoverCat(c.id), { signal });
@@ -649,7 +919,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   /** Aperçu au survol d'une option : schéma en fantôme, écarts dans les indicateurs. */
   function preview(next: Config | null, id?: string) {
     if (!next) { paintCanvas(cfg); paintHud(derived); return; }
-    const d = derive(next);
+    const d = derive(next, true);
     paintCanvas(next, d, id);
     paintHud(derived, { previewOf: d });
   }
@@ -694,7 +964,8 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
     const optionBlocks: Node[] = [];
     if (b.redundancy) {
-      const list = (["single", "ha", "multi"] as Redundancy[]).map((r) => ({ id: r, name: T[`red_${r}`] }));
+      // Doubler sur deux sites n'a de sens qu'avec au moins deux sites.
+      const list = (["single", "ha", "multi"] as Redundancy[]).filter((r) => r !== "multi" || cfg.sites > 1 || s.red === "multi").map((r) => ({ id: r, name: T[`red_${r}`] }));
       optionBlocks.push(field(T.redundancy, segmented(T.redundancy, "red", list, s.red ?? "single", (v) => commit(setBrick(id, { red: v }), { pulseIds: [id] }))));
     }
     if (b.hosting && b.hosting.length > 1) {
@@ -762,29 +1033,83 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     ];
   }
 
-  function viewHow(focus?: "score" | "cost" | "fte"): Kid[] {
-    const sc = derived.score;
-    const tot = derived.totals;
+  function viewHow(focus?: Ind): Kid[] {
+    const d = derived;
+    const sc = d.score;
+    const tot = d.totals;
+    const open = (k: Ind) => ((focus ?? "protection") === k ? true : undefined);
     const wsum = Object.values(sc.weights).reduce((a, b) => a + b, 0);
-    const scoreRows = CATEGORIES.map((c) =>
+    const bars = (rows: { label: string; v: number; text: string; title?: string }[], max = 100) =>
+      el("ul", { class: "cfg-bars" }, rows.map((r) => el("li", { title: r.title },
+        el("span", { class: "cfg-bars-k", text: r.label }),
+        el("span", { class: "cfg-bars-bar", style: `--v:${max ? r.v / max : 0}`, "aria-hidden": "true" }, el("i")),
+        el("span", { class: "cfg-bars-v", text: r.text }),
+      )));
+
+    // Protection
+    const parts = targetParts(cfg).filter((p) => p.value > 0);
+    const catRows = CATEGORIES.map((c) =>
       el("tr", {},
         el("th", { scope: "row", text: tx(c.name, lang) }),
         el("td", {}, meter(sc.byCategory[c.id])),
         el("td", { class: "num", text: String(sc.byCategory[c.id]) }),
         el("td", { class: "num cfg-muted", text: `${nf(lang).format((sc.weights[c.id] / wsum) * 100)} %` }),
-      ),
+      ));
+    const protection = el("details", { class: "cfg-details", open: open("protection"), "data-key": "how:protection" },
+      el("summary", { text: `${T.indProtection} · ${sc.global}/100` }),
+      el("p", { class: "cfg-help", text: T.howScoreText }),
+      el("p", { class: "cfg-sub", text: T.howFns }),
+      bars(FNS.map((f) => ({ label: T[`fn_${f}`], v: d.fns[f], text: String(d.fns[f]) }))),
+      el("p", { class: "cfg-help", text: T.howFnsText }),
+      el("p", { class: "cfg-sub", text: T.howByLayer }),
+      el("table", { class: "cfg-table" }, el("tbody", {}, catRows)),
+      el("p", { class: "cfg-help", text: T.howResilience }),
+      el("p", { class: "cfg-sub", text: `${T.howTarget} · ${sc.target}` }),
+      el("p", { class: "cfg-help", text: T.howTargetText }),
+      el("ul", { class: "cfg-parts" }, parts.map((p) => el("li", {}, el("span", { text: T[`target_${p.label}` as keyof UiDict] as string }), el("b", { text: `+${p.value}` })))),
     );
-    const parts = targetParts(cfg).filter((p) => p.value > 0);
+
+    // Résistance
+    const outcomeText = (run: Run) =>
+      run.outcome === "blocked" ? fill(T.simBlocked, { n: run.results.length })
+      : run.outcome === "contained" ? fill(T.simContained, { n: run.results.length })
+      : T.simCompromised;
+    const resistanceBox = el("details", { class: "cfg-details", open: open("resistance"), "data-key": "how:resistance" },
+      el("summary", { text: `${T.indResistance} · ${d.res.stopped}/${d.res.total}` }),
+      el("p", { class: "cfg-help", text: T.howResText }),
+      field(T.attacker, segmented(T.attacker, "attacker", ATTACKERS.map((a) => ({ id: a, name: cap(T[`attacker_${a}`]) })), attacker, setAttacker), T[`attackerHelp_${attacker}`]),
+      el("ul", { class: "cfg-res-list" }, d.res.runs.map(({ id, run }) => {
+        const sc0 = SCENARIOS.find((x) => x.id === id)!;
+        return el("li", { "data-o": run.outcome },
+          el("span", { class: "cfg-res-dot", "aria-hidden": "true" }),
+          el("span", { class: "cfg-row-main" },
+            el("span", { class: "cfg-row-title", text: tx(sc0.title, lang) }),
+            el("span", { class: "cfg-row-sub", text: outcomeText(run) }),
+          ),
+          el("button", { type: "button", class: "cfg-btn cfg-btn--ghost", "data-key": `play:${id}`, text: T.howResPlay, onclick: () => playScenario(id) }),
+        );
+      })),
+      el("p", { class: "cfg-help", text: fill(T.howResGoal, { g: d.res.goal, t: d.res.total }) }),
+    );
+
+    // Reprise
+    const traceText = (t: (typeof d.rec.trace)[number]) =>
+      t.key === "base" ? fill(T.recBase, { l: levelName(BRICK_BY_ID.get("backup")!, t.level), d: formatDays(t.days, lang) })
+      : t.key === "pra" ? fill(T.recPra, { l: levelName(BRICK_BY_ID.get("pra")!, t.level), k: nf(lang, 2).format(RECOVERY_PRA[t.level]), d: formatDays(t.days, lang) })
+      : fill(T.recDr, { l: levelName(BRICK_BY_ID.get("drsite")!, t.level), d: formatDays(t.days, lang) });
+    const recoveryBox = el("details", { class: "cfg-details", open: open("recovery"), "data-key": "how:recovery" },
+      el("summary", { text: `${T.indRecovery} · ${formatDays(d.rec.days, lang)}` }),
+      el("p", { class: "cfg-help", text: T.howRecText }),
+      el("ol", { class: "cfg-trace" }, d.rec.trace.map((t) => el("li", { text: traceText(t) }))),
+      el("p", { class: "cfg-help", text: fill(T.howRecGoal, { v: formatDays([d.rec.goal, d.rec.goal], lang).replace("≈ ", "") }) }),
+      cfg.bricks.drsite.level >= 2 && cfg.bricks.backup.level < 2 ? el("p", { class: "cfg-help", text: T.howRecDrNeedsBackup }) : null,
+    );
+
+    // Coût : barres triées (une barre par couche, lisible d'un coup d'œil).
     const costRows = CATEGORIES.map((c) => {
       const k = tot.byCategory[c.id];
-      return el("tr", {},
-        el("th", { scope: "row", text: tx(c.name, lang) }),
-        el("td", { class: "num", text: money(lang, mid(k.tools)) }),
-        el("td", { class: "num", text: money(lang, k.fte * cfg.assumptions.fteCost) }),
-        el("td", { class: "num", text: money(lang, mid(k.annual)) }),
-      );
-    });
-
+      return { label: tx(c.name, lang), v: mid(k.annual), text: money(lang, mid(k.annual)), title: `${T.tools} ${money(lang, mid(k.tools))} · ${T.staff} ${money(lang, k.fte * cfg.assumptions.fteCost)}` };
+    }).filter((r) => r.v > 0).sort((a, b) => b.v - a.v);
     const num = (key: "fteCost" | "amortYears", label: string, min: number, max: number, stepV: number) => {
       const input = el("input", { type: "number", class: "cfg-num cfg-num--wide", min, max, step: stepV, "data-key": `as:${key}`, "aria-label": label }) as HTMLInputElement;
       input.value = String(cfg.assumptions[key]);
@@ -797,44 +1122,47 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       }, { signal });
       return el("label", { class: "cfg-field cfg-field--inline" }, el("span", { class: "cfg-field-label", text: label }), input);
     };
+    const staff = tot.fte * cfg.assumptions.fteCost;
+    const costBox = el("details", { class: "cfg-details", open: open("cost"), "data-key": "how:cost" },
+      el("summary", { text: `${T.indCost} · ${fill(T.perYear, { v: moneyRange(lang, tot.annual) })}` }),
+      el("p", { class: "cfg-help", text: T.howCostText }),
+      bars(costRows, costRows[0]?.v ?? 0),
+      el("dl", { class: "cfg-dl" },
+        el("dt", { text: T.tools }), el("dd", { text: fill(T.perYear, { v: money(lang, mid(tot.tools)) }) }),
+        el("dt", { text: T.staff }), el("dd", { text: `${fill(T.fteValue, { v: fteFmt(lang, tot.fte) })} · ${fill(T.perYear, { v: money(lang, staff) })}` }),
+        el("dt", { text: T.perUser }), el("dd", { text: fill(T.perYear, { v: perUser(mid(tot.annual)) }) }),
+        el("dt", { class: "is-total", text: T.annual }), el("dd", { class: "is-total", text: fill(T.perYear, { v: moneyRange(lang, tot.annual) }) }),
+      ),
+      el("p", { class: "cfg-sub", text: T.assumptions }),
+      el("div", { class: "cfg-form" },
+        num("fteCost", T.fteCost, 20000, 300000, 1000),
+        num("amortYears", T.amortYears, 1, 10, 1),
+        same(cfg.assumptions, DEFAULT_ASSUMPTIONS) ? null : el("button", {
+          type: "button", class: "cfg-link", "data-key": "as:reset", text: T.resetAssumptions,
+          onclick: () => { const next = clone(cfg); next.assumptions = { ...DEFAULT_ASSUMPTIONS }; commit(next, { pulseIds: [] }); },
+        }),
+      ),
+    );
 
-    return [
-      header(T.howTitle),
-      el("details", { class: "cfg-details", open: focus !== "cost" && focus !== "fte" ? true : undefined },
-        el("summary", { text: `${T.howScore} · ${sc.global} / 100` }),
-        el("p", { class: "cfg-help", text: T.howScoreText }),
-        el("table", { class: "cfg-table" }, el("tbody", {}, scoreRows)),
-        el("p", { class: "cfg-help", text: T.howResilience }),
-        el("p", { class: "cfg-sub", text: `${T.howTarget} · ${sc.target}` }),
-        el("p", { class: "cfg-help", text: T.howTargetText }),
-        el("ul", { class: "cfg-parts" }, parts.map((p) => el("li", {}, el("span", { text: T[`target_${p.label}` as keyof UiDict] as string }), el("b", { text: `+${p.value}` })))),
-      ),
-      el("details", { class: "cfg-details", open: focus === "cost" || focus === "fte" ? true : undefined },
-        el("summary", { text: `${T.howCost} · ${fill(T.perYear, { v: moneyRange(lang, tot.annual) })}` }),
-        el("p", { class: "cfg-help", text: T.howCostText }),
-        el("table", { class: "cfg-table" },
-          el("thead", {}, el("tr", {}, el("th", {}), el("th", { class: "num", text: T.tools }), el("th", { class: "num", text: T.staff }), el("th", { class: "num", text: T.total }))),
-          el("tbody", {}, costRows),
-          el("tfoot", {}, el("tr", {},
-            el("th", { scope: "row", text: T.total }),
-            el("td", { class: "num", text: money(lang, mid(tot.tools)) }),
-            el("td", { class: "num", text: money(lang, tot.fte * cfg.assumptions.fteCost) }),
-            el("td", { class: "num", text: money(lang, mid(tot.annual)) }),
-          )),
-        ),
-      ),
-      el("details", { class: "cfg-details", open: focus === "fte" ? true : undefined },
-        el("summary", { text: T.assumptions }),
-        el("div", { class: "cfg-form" },
-          num("fteCost", T.fteCost, 20000, 300000, 1000),
-          num("amortYears", T.amortYears, 1, 10, 1),
-          same(cfg.assumptions, DEFAULT_ASSUMPTIONS) ? null : el("button", {
-            type: "button", class: "cfg-link", "data-key": "as:reset", text: T.resetAssumptions,
-            onclick: () => { const next = clone(cfg); next.assumptions = { ...DEFAULT_ASSUMPTIONS }; commit(next, { pulseIds: [] }); },
-          }),
-        ),
-      ),
-    ];
+    return [header(T.howTitle), protection, resistanceBox, recoveryBox, costBox];
+  }
+  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+  function setAttacker(a: Attacker) {
+    if (a === attacker) return;
+    attacker = a;
+    store.set(KEY_ATTACKER, a);
+    derived = derive(cfg);
+    if (ref) ref.d = derive(ref.cfg);
+    paintHud(derived, { animate: true });
+    renderPanel("none");
+  }
+
+  /** Lance un scénario dans le mode Simuler (depuis le détail de la résistance). */
+  function playScenario(id: string) {
+    setMode("simulate");
+    go({ kind: "run", id });
+    startRun(id);
   }
 
   function viewSaved(): Kid[] {
@@ -872,12 +1200,152 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     ];
   }
 
+  // ---------------------------------------------------------------- mode Analyser
+
+  const KEY_BUDGET = "cfg:budget:v1";
+  let budget: number | null = ((v) => (typeof v === "number" && v > 0 ? v : null))(store.get<number>(KEY_BUDGET));
+  let frameworkId = FRAMEWORKS[0].id;
+
+  /** Met en avant des briques sur le schéma (survol d'une exigence). */
+  function hint(ids: string[] | null) {
+    for (const [id, n] of nodes) n.classList.toggle("is-hint", !!ids?.includes(id));
+    topology.hint(ids);
+  }
+
+  function viewAnalyze(): Kid[] {
+    const covers = FRAMEWORKS.map((f) => `${tx(f.name, lang)} ${coverage(cfg, f).met}/${coverage(cfg, f).total}`).join(" · ");
+    const annual = mid(derived.totals.annual);
+    const budgetSub = budget === null ? T.budgetNone
+      : annual <= budget ? fill(T.budgetWithin, { b: money(lang, budget), m: money(lang, budget - annual) })
+      : fill(T.budgetOver, { b: money(lang, budget), m: money(lang, annual - budget) });
+    const row = (key: string, title: string, sub: string, desc: string, onclick: () => void) =>
+      el("button", { type: "button", class: "cfg-row cfg-row--tall", "data-key": key, onclick },
+        el("span", { class: "cfg-row-main" },
+          el("span", { class: "cfg-row-title", text: title }),
+          el("span", { class: "cfg-row-desc", text: desc }),
+          el("span", { class: "cfg-row-sub", text: sub }),
+        ),
+        svgIcon(ICON_NEXT),
+      );
+    return [
+      header(T.analyzeTitle, undefined, false),
+      el("p", { class: "cfg-lead", text: T.analyzeLead }),
+      el("div", { class: "cfg-list" },
+        row("view:frameworks", T.frameworks, covers, T.frameworksDesc, () => go({ kind: "frameworks" })),
+        row("view:budget", T.budget, budgetSub, T.budgetDesc, () => go({ kind: "budget" })),
+      ),
+    ];
+  }
+
+  function viewFrameworks(): Kid[] {
+    const f = FRAMEWORKS.find((x) => x.id === frameworkId)!;
+    const cov = coverage(cfg, f);
+    const items = f.items.map((r) => {
+      const st = reqStatus(cfg, r);
+      const chips = (r.needs ?? []).map((n) => {
+        const ok = cfg.bricks[n.brick].level >= n.min;
+        return el("span", { class: "cfg-need", "data-ok": String(ok) },
+          `${tx(BRICK_BY_ID.get(n.brick)!.short, lang)} ≥ ${T.levels[n.min].toLowerCase()}`);
+      });
+      let action: HTMLElement | null = null;
+      if (st === "partial" || st === "missing") {
+        const next = satisfy(cfg, r);
+        const dCost = mid(computeTotals(next).annual) - mid(derived.totals.annual);
+        action = el("button", { type: "button", class: "cfg-fix cfg-fix--accent", "data-key": `req:${f.id}:${r.id}`,
+          text: fill(T.reqFix, { c: `${dCost >= 0 ? "+" : "−"}${money(lang, Math.abs(dCost))}` }) });
+        const changed = BRICKS.filter((b) => next.bricks[b.id].level !== cfg.bricks[b.id].level).map((b) => b.id);
+        action.addEventListener("click", () => { hint(null); commit(next, { pulseIds: changed, message: fill(T.reqDone, { r: tx(r.title, lang) }) }); }, { signal });
+        action.addEventListener("pointerenter", () => preview(next, changed[0]), { signal });
+        action.addEventListener("pointerleave", () => preview(null), { signal });
+      }
+      const li = el("li", { class: "cfg-req", "data-status": st },
+        el("span", { class: "cfg-req-dot", "aria-hidden": "true" }),
+        el("div", { class: "cfg-req-body" },
+          el("p", { class: "cfg-req-title" }, el("span", { class: "cfg-req-ref", text: r.ref }), tx(r.title, lang)),
+          st === "org" ? el("p", { class: "cfg-help", text: T.reqOrg }) : el("p", { class: "cfg-needs" }, chips),
+          action,
+        ),
+      );
+      if (r.needs) {
+        li.addEventListener("pointerenter", () => hint(r.needs!.map((n) => n.brick)), { signal });
+        li.addEventListener("pointerleave", () => hint(null), { signal });
+      }
+      return li;
+    });
+    return [
+      header(T.frameworks),
+      segmented(T.frameworks, "fw", FRAMEWORKS.map((x) => ({ id: x.id, name: tx(x.name, lang) })), frameworkId, (v) => { frameworkId = v; renderPanel("none"); }),
+      el("div", { class: "cfg-cover" },
+        el("p", {}, el("b", { text: `${cov.met}/${cov.total}` }), ` ${T.reqCovered}`),
+        el("span", { class: "cfg-cover-bar", style: `--v:${cov.total ? cov.met / cov.total : 0}`, "aria-hidden": "true" }, el("i")),
+      ),
+      el("ul", { class: "cfg-reqs" }, items),
+      el("p", { class: "cfg-help" }, tx(f.source, lang), " ", el("a", { href: f.url, target: "_blank", rel: "noopener", text: T.reqSource })),
+      el("p", { class: "cfg-note", text: T.reqDisclaimer }),
+    ];
+  }
+
+  function setBudget(v: number | null) {
+    budget = v;
+    store.set(KEY_BUDGET, v);
+    paintHud(derived);
+  }
+
+  function viewBudget(): Kid[] {
+    const annual = mid(derived.totals.annual);
+    const input = el("input", { type: "number", class: "cfg-num cfg-num--wide", min: 1, step: 5, inputmode: "numeric", "data-key": "budget", "aria-label": T.budgetLabel, placeholder: String(Math.round(annual / 1000)) }) as HTMLInputElement;
+    if (budget !== null) input.value = String(Math.round(budget / 1000));
+    input.addEventListener("change", () => {
+      const v = Math.round(+input.value);
+      setBudget(Number.isFinite(v) && v > 0 ? v * 1000 : null);
+      renderPanel("none");
+    }, { signal });
+    const parts: Kid[] = [
+      header(T.budget),
+      el("p", { class: "cfg-lead", text: T.budgetLead }),
+      el("label", { class: "cfg-field cfg-field--inline" }, el("span", { class: "cfg-field-label", text: T.budgetLabel }), el("span", { class: "cfg-budget-in" }, input, el("span", { text: "k€" }))),
+    ];
+    if (budget === null) {
+      parts.push(el("p", { class: "cfg-help", text: fill(T.budgetCurrent, { v: money(lang, annual) }) }));
+      return parts;
+    }
+    const over = annual > budget;
+    parts.push(el("p", { class: `cfg-budget-state ${over ? "is-over" : "is-ok"}`, text: over ? fill(T.budgetOver, { b: money(lang, budget), m: money(lang, annual - budget) }) : fill(T.budgetWithin, { b: money(lang, budget), m: money(lang, budget - annual) }) }));
+
+    const plan = optimize(cfg, budget, attacker);
+    if (!plan.changes.length) {
+      parts.push(el("p", { class: "cfg-help", text: T.budgetOptimal }));
+    } else {
+      const d = derive(plan.next, true);
+      const g = gap(derived, d);
+      const apply = el("button", { type: "button", class: "cfg-btn", "data-key": "budget:apply", text: T.budgetApply });
+      apply.addEventListener("click", () => { preview(null); commit(plan.next, { pulseIds: plan.changes.map((c) => c.brick), message: T.budgetApplied }); }, { signal });
+      apply.addEventListener("pointerenter", () => preview(plan.next), { signal });
+      apply.addEventListener("pointerleave", () => preview(null), { signal });
+      parts.push(el("section", { class: "cfg-plan" },
+        el("p", { class: "cfg-sub", text: over ? T.budgetPlanCut : T.budgetPlanAdd }),
+        el("ul", { class: "cfg-plan-list" }, plan.changes.map((c) => el("li", { "data-dir": c.to > c.from ? "up" : "down" },
+          el("span", { text: tx(BRICK_BY_ID.get(c.brick)!.short, lang) }),
+          el("span", { class: "cfg-plan-lv", text: `${T.levels[c.from]} → ${T.levels[c.to]}` }),
+        ))),
+        el("p", { class: "cfg-plan-gain" },
+          INDS.map((k) => g[k] ? el("span", { "data-dir": g[k]!.dir }, `${T[`ind${cap(k)}` as "indCost"]} ${g[k]!.text}`) : null)),
+        apply,
+      ));
+    }
+    parts.push(el("button", { type: "button", class: "cfg-link", "data-key": "budget:clear", text: T.budgetClear, onclick: () => { setBudget(null); renderPanel("none"); } }));
+    parts.push(el("p", { class: "cfg-note", text: T.budgetNote }));
+    return parts;
+  }
+
   // ---------------------------------------------------------------- mode Simuler
 
-  type Mode = "configure" | "simulate";
+  type Mode = "configure" | "analyze" | "simulate";
   let mode: Mode = "configure";
+  root.dataset.mode = mode;
   let paneBeforeSim: typeof pane = pane;
   const modeBtns = root.querySelectorAll<HTMLButtonElement>("[data-mode]");
+  modeBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === mode)));
 
   function setMode(next: Mode) {
     if (next === mode) return;
@@ -885,16 +1353,19 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     root.dataset.mode = mode;
     modeBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === mode)));
     viewStack.length = 0;
+    hint(null);
     if (mode === "simulate") {
       paneBeforeSim = pane;
       setPane("network", true, false);
       topology.setSim(true);
       view = { kind: "sim" };
     } else {
-      stopRun();
-      topology.setSim(false);
-      setPane(paneBeforeSim, true, false);
-      view = { kind: "home" };
+      if (topology.element.hasAttribute("data-sim")) {
+        stopRun();
+        topology.setSim(false);
+        setPane(paneBeforeSim, true, false);
+      }
+      view = mode === "analyze" ? { kind: "analyze" } : { kind: "home" };
     }
     renderPanel("forward");
     paintCanvas(cfg);
@@ -905,19 +1376,29 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   }, { signal }));
 
   const STEP_MS = 1800;
+  const KEY_SPEED = "cfg:speed:v1";
+  const SPEEDS = [1, 2, 4] as const;
+  let speed: (typeof SPEEDS)[number] = ((v) => (SPEEDS.includes(v as 1) ? (v as 1) : 1))(store.get<number>(KEY_SPEED));
   let runState: { sc: Scenario; run: Run; shown: number; playing: boolean; timer: number } | null = null;
+
+  /** Nœuds où se joue un scénario : affichés pendant la simulation, même absents (en pointillé). */
+  const scenarioNodes = (sc: Scenario) => new Set(sc.steps.flatMap((s) => (s.alt ? [s.at, s.alt.at] : [s.at])));
 
   function startRun(id: string) {
     const sc = SCENARIOS.find((x) => x.id === id)!;
     stopRun();
-    runState = { sc, run: evaluate(cfg, sc), shown: 0, playing: true, timer: 0 };
+    runState = { sc, run: evaluate(cfg, sc, attacker), shown: 0, playing: true, timer: 0 };
+    topology.setForced(scenarioNodes(sc));
+    paintCanvas(cfg);
     topology.attack({ trail: [], marks: {} });
-    schedule(motion ? 450 : 0);
+    schedule(motion ? 650 : 0);
   }
   function stopRun() {
     if (runState) clearTimeout(runState.timer);
+    const had = !!runState;
     runState = null;
     topology.attack(null);
+    if (had) { topology.setForced(null); paintCanvas(cfg); }
   }
   /** Quitter la vue d'une simulation l'arrête et efface l'attaque du schéma. */
   function syncRun() {
@@ -941,7 +1422,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     // Suivre la progression : dernière étape, puis verdict.
     panel.querySelector(done ? ".cfg-verdict" : "[data-new]")?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" });
     if (done) say(verdictTitle(r));
-    else if (r.playing) schedule(STEP_MS);
+    else if (r.playing) schedule(STEP_MS / speed);
   }
   function togglePlay() {
     const r = runState;
@@ -959,20 +1440,37 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     step();
     renderPanel("none");
   }
+  function setSpeed(v: (typeof SPEEDS)[number]) {
+    speed = v;
+    store.set(KEY_SPEED, v);
+    if (runState?.playing) schedule(STEP_MS / speed);
+  }
 
   const MARK: Record<StepResult["status"], AttackMark> = { passed: "hit", detected: "detected", blocked: "blocked", contained: "contained" };
-  function paintAttack() {
-    const r = runState!;
-    const shown = r.run.results.slice(0, r.shown);
-    const trail: { from: string; to: string }[] = [];
+  /** Trajet de l'attaquant jusqu'à l'étape `upTo` (exclue) ; `focus` : nœud mis en avant. */
+  function attackState(r: NonNullable<typeof runState>, upTo: number, focus?: string) {
+    const trail: { from: string; to: string; failed?: boolean }[] = [];
     const marks: Record<string, AttackMark> = {};
     let at = "attacker";
-    for (const res of shown) {
+    let last = "attacker";
+    for (const res of r.run.results.slice(0, upTo)) {
+      if (res.pivot) {
+        // Tentative arrêtée : trait gris, l'attaquant repart d'où il était.
+        if (res.step.at !== at) trail.push({ from: at, to: res.step.at, failed: true });
+        marks[res.step.at] = "blocked";
+        last = res.step.at;
+        continue;
+      }
       if (res.step.at !== at) trail.push({ from: at, to: res.step.at });
       at = res.step.at;
+      last = at;
       marks[at] = MARK[res.status];
     }
-    topology.attack({ trail, marks, current: shown.length ? at : undefined }, motion);
+    return { trail, marks, current: focus ?? (upTo ? last : undefined) };
+  }
+  function paintAttack(focus?: string) {
+    const r = runState!;
+    topology.attack(attackState(r, r.shown, focus), motion && !focus);
   }
 
   function verdictTitle(r: NonNullable<typeof runState>): string {
@@ -983,18 +1481,21 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   }
 
   function viewSim(): Kid[] {
+    const outcome = (id: string) => derived.res.runs.find((x) => x.id === id)!.run.outcome;
     return [
       header(T.simTitle, undefined, false),
       el("p", { class: "cfg-lead", text: T.simLead }),
+      field(T.attacker, segmented(T.attacker, "attacker", ATTACKERS.map((a) => ({ id: a, name: cap(T[`attacker_${a}`]) })), attacker, setAttacker), T[`attackerHelp_${attacker}`]),
       el("div", { class: "cfg-list" },
         SCENARIOS.map((sc) => el("button", {
           type: "button", class: "cfg-row cfg-row--tall", "data-key": `run:${sc.id}`,
           onclick: () => { go({ kind: "run", id: sc.id }); startRun(sc.id); },
         },
+          el("span", { class: "cfg-res-dot", "data-o": outcome(sc.id), title: T[`outcome_${outcome(sc.id)}`] }),
           el("span", { class: "cfg-row-main" },
             el("span", { class: "cfg-row-title", text: tx(sc.title, lang) }),
             el("span", { class: "cfg-row-desc", text: tx(sc.summary, lang) }),
-            el("span", { class: "cfg-row-sub", text: fill(T.simSteps, { n: sc.steps.length }) }),
+            el("span", { class: "cfg-row-sub", text: `${fill(T.simSteps, { n: sc.steps.length })} · ${T[`outcome_${outcome(sc.id)}`]}` }),
           ),
           svgIcon(ICON_NEXT),
         )),
@@ -1014,23 +1515,26 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         text: done ? T.simReplay : r?.playing ? T.simPause : T.simPlay }),
       el("button", { type: "button", class: "cfg-btn cfg-btn--ghost", "data-key": "sim:next", onclick: nextStep,
         disabled: !r || done ? true : undefined, text: T.simNext }),
-      !done && r ? el("span", { class: "cfg-sim-progress", text: fill(T.simProgress, { i: r.shown, n: sc.steps.length }) }) : null,
+      el("span", { class: "cfg-hud-spacer" }),
+      segmented(T.simSpeed, "speed", SPEEDS.map((v) => ({ id: String(v) as "1", name: `×${v}` })), String(speed) as "1", (v) => setSpeed(+v as 1)),
     );
 
+    let n = 0;
     const items = shown.map((res, i) => {
       const status = res.status;
       const why = res.defense ? tx(res.defense.why, lang) : "";
+      const num = res.alt ? "↳" : `${++n}.`;
       const line =
-        status === "blocked" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusBlocked }), " ", why)
+        status === "blocked" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusBlocked }), " ", why, res.pivot ? el("span", { class: "cfg-tl-pivot", text: ` ${T.simPivot}` }) : null)
         : status === "contained" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusContained }), " ",
             fill(T.simContainedWhy, { d: (r!.run.detectedAt + 1), soc: T.levels[cfg.bricks.soc.level] }))
         : status === "detected" ? el("p", { class: "cfg-tl-res is-warn" }, el("b", { text: T.simStatusDetected }), " ", why,
             cfg.bricks.soc.level === 0 ? el("span", { class: "cfg-muted", text: ` ${T.simNoSoc}` }) : null)
         : null;
-      return el("li", { class: "cfg-tl-item", "data-status": status, "data-new": i === shown.length - 1 ? "" : undefined },
+      return el("li", { class: "cfg-tl-item", "data-status": status, "data-alt": res.alt ? "" : undefined, "data-new": i === shown.length - 1 ? "" : undefined },
         el("span", { class: "cfg-tl-dot", "aria-hidden": "true" }),
         el("div", {},
-          el("p", { class: "cfg-tl-title", text: `${i + 1}. ${tx(res.step.title, lang)}` }),
+          el("p", { class: "cfg-tl-title", text: `${num} ${tx(res.step.title, lang)}` }),
           status === "blocked" || status === "contained" ? null : el("p", { class: "cfg-tl-text", text: tx(res.step.passed, lang) }),
           line,
         ),
@@ -1038,12 +1542,46 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     });
 
     return [
-      header(tx(sc.title, lang), T.simEyebrow),
+      header(tx(sc.title, lang), `${T.simEyebrow} · ${T.attacker.toLowerCase()} ${T[`attacker_${attacker}`]}`),
       el("p", { class: "cfg-help" }, `${T.simBasedOn} ${tx(sc.basedOn, lang)}.`),
       controls,
+      !done && r ? el("p", { class: "cfg-sim-progress", text: fill(T.simProgress, { i: shown.filter((x) => !x.alt).length, n: sc.steps.length }) }) : null,
       items.length ? el("ol", { class: "cfg-tl" }, items) : null,
       done ? verdict(r!) : null,
     ];
+  }
+
+  /** Récapitulatif du chemin (54) : une pastille par étape ; au survol, le nœud ressort sur le schéma. */
+  function recap(r: NonNullable<typeof runState>) {
+    const glyph = (res: StepResult) => (res.pivot ? "↺" : res.status === "passed" ? "✕" : res.status === "detected" ? "!" : "✓");
+    const nodeName = (id: string) => {
+      const n = NODES.find((x) => x.id === id)!;
+      return n.brick ? tx(BRICK_BY_ID.get(n.brick)!.short, lang) : tx(n.label!, lang);
+    };
+    const chips = r.run.results.map((res, i) => {
+      const chip = el("li", { class: "cfg-path-chip", "data-status": res.pivot ? "pivot" : res.status, tabindex: 0, title: tx(res.step.title, lang) },
+        el("i", { "aria-hidden": "true", text: glyph(res) }), nodeName(res.step.at));
+      const on = () => topology.attack(attackState(r, r.run.results.length, res.step.at), false);
+      const off = () => topology.attack(attackState(r, r.run.results.length), false);
+      chip.addEventListener("pointerenter", on, { signal });
+      chip.addEventListener("focus", on, { signal });
+      chip.addEventListener("pointerleave", off, { signal });
+      chip.addEventListener("blur", off, { signal });
+      if (motion) chip.style.animationDelay = `${i * 60}ms`;
+      return chip;
+    });
+    const det = r.run.detectedAt;
+    const stopper = r.run.results.find((x) => x.status === "blocked" && !x.pivot)?.defense;
+    const facts = [
+      fill(T.recapSteps, { n: r.run.results.length }),
+      det >= 0 ? fill(T.recapDetected, { n: det + 1 }) : T.recapUndetected,
+      stopper ? fill(T.recapStoppedBy, { b: stopper.all.map((x) => tx(BRICK_BY_ID.get(x.brick)!.short, lang)).join(" + ") }) : null,
+    ].filter(Boolean).join(" · ");
+    return el("div", { class: "cfg-recap" },
+      el("p", { class: "cfg-sub", text: T.recapTitle }),
+      el("ol", { class: "cfg-path" }, chips),
+      el("p", { class: "cfg-help", text: facts }),
+    );
   }
 
   function verdict(r: NonNullable<typeof runState>) {
@@ -1061,7 +1599,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         renderPanel("none");
       }, { signal });
       return el("li", { class: "cfg-fix-item" },
-        el("p", { class: "cfg-help", text: `${T.simAtStep} ${f.step + 1} · ${tx(sc.steps[f.step].title, lang)}` }),
+        el("p", { class: "cfg-help", text: `${T.simAtStep} ${f.step + 1} · ${tx(f.title, lang)}` }),
         el("p", { text: tx(f.defense.why, lang) }),
         btn,
       );
@@ -1072,6 +1610,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       run.outcome === "contained" ? el("p", { text: T.simContainedNote }) : null,
       run.aftermath.length ? el("ul", { class: "cfg-aftermath" },
         run.aftermath.map((a) => el("li", { "data-met": String(a.met) }, tx(a.defense.why, lang)))) : null,
+      recap(r),
       fixes.length
         ? el("div", { class: "cfg-fixes" }, el("p", { class: "cfg-sub", text: T.simFixes }), el("ul", {}, fixes))
         : run.outcome === "blocked" && run.results.length === 1 ? el("p", { class: "cfg-help", text: T.simNothing }) : null,
@@ -1099,7 +1638,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     } else if (mod && !typing && e.key.toLowerCase() === "y") {
       e.preventDefault();
       redo();
-    } else if (e.key === "Escape" && view.kind !== "home" && view.kind !== "sim" && root.contains(t)) {
+    } else if (e.key === "Escape" && view.kind !== "home" && view.kind !== "sim" && view.kind !== "analyze" && root.contains(t)) {
       e.preventDefault();
       if (viewStack.length) back(); else up();
     }
@@ -1115,7 +1654,27 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   renderPanel("none");
   syncBar();
   root.classList.add("is-ready");
-  if (motion) {
+  // Lien profond depuis le Labo ou la Veille : ?sim=<scénario> lance la simulation.
+  const deep = new URLSearchParams(location.search).get("sim") ?? pendingDeep;
+  if (deep && SCENARIOS.some((x) => x.id === deep)) {
+    // Le montage peut être rejoué aussitôt (chargement puis astro:page-load) : on lance sur le dernier.
+    pendingDeep = deep;
+    history.replaceState(history.state, "", location.pathname);
+    setTimeout(() => {
+      if (signal.aborted) return;
+      pendingDeep = null;
+      playScenario(deep);
+    }, 120);
+  } else {
+    if (!store.get<boolean>(KEY_TOUR)) {
+      startTour([
+        { target: () => presetSel, title: T.tour1Title, text: T.tour1Text, doneOn: "change" },
+        { target: () => brickElIn("firewall") as HTMLElement | null, title: T.tour2Title, text: T.tour2Text, doneOn: "click" },
+        { target: () => root.querySelector<HTMLElement>('[data-mode="simulate"]'), title: T.tour3Title, text: T.tour3Text, doneOn: "click" },
+      ], { next: T.tourNext, skip: T.tourSkip, done: T.tourDone, step: T.tourStep }, signal, () => store.set(KEY_TOUR, true), motion);
+    }
+  }
+  if (!deep && motion) {
     // Entrée : les briques apparaissent couche par couche.
     pulse([...CATEGORIES].sort((a, b) => Number(!!a.transverse) - Number(!!b.transverse)).flatMap((c) => bricksOf(c.id).map((b) => b.id)));
   }

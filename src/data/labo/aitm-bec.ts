@@ -15,6 +15,7 @@ const jitter = (rng: () => number, base: number, spread = 60) => base + Math.rou
 
 const def: ScenarioDef = {
   id: "aitm-bec",
+  configurator: "aitm",
   title: { fr: "Session volée, virement détourné", en: "Stolen session, diverted payment" },
   summary: {
     fr: "Une fausse page Microsoft 365 contourne le MFA et vole une session. L'attaquant s'installe dans une boîte mail et prépare une fraude au virement.",

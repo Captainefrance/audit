@@ -3,13 +3,27 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { getLangStaticPaths, type Lang } from "../../i18n";
 import { pageTranslations } from "../../i18n/pages";
 import { ui } from "../../lib/configurateur/i18n";
+import { CATEGORIES, bricksOf } from "../../data/configurateur/bricks";
+import { defaultConfig, score } from "../../lib/configurateur/model";
+import { tx } from "../../lib/configurateur/types";
 import "../../styles/configurateur.css";
 
 export const getStaticPaths = getLangStaticPaths;
 const lang = Astro.params.lang as Lang;
 const T = ui(lang);
+// Vue Couches rendue au build (configuration par défaut) : pas de cadre vide au chargement.
+const cfg = defaultConfig();
+const byCat = score(cfg).byCategory;
+const layer = (c: (typeof CATEGORIES)[number]) => ({
+  c,
+  v: byCat[c.id],
+  bricks: bricksOf(c.id).map((b) => ({ b, s: cfg.bricks[b.id] })),
+});
+const stack = CATEGORIES.filter((c) => !c.transverse).map(layer);
+const rail = CATEGORIES.filter((c) => c.transverse).map(layer);
 const modes = [
   { id: "configure", label: T.modeConfigure, ready: true },
+  { id: "analyze", label: T.modeAnalyze, ready: true },
   { id: "simulate", label: T.modeSimulate, ready: true },
 ];
 ---
@@ -56,10 +70,60 @@ const modes = [
 
     <div class="cfg-body">
       <div class="cfg-stage">
-        <div class="cfg-canvas" data-canvas></div>
+        <div class="cfg-canvas" data-canvas>
+          <div class="cfg-pane" data-pane="layers">
+            <div class="cfg-map" data-focus="">
+              <div class="cfg-main">
+                <div class="cfg-internet"><span>{T.internet}</span></div>
+                <div class="cfg-stack">
+                  {stack.map(({ c, v, bricks }) => (
+                    <section class="cfg-layer" data-cat={c.id} data-grade={v >= 70 ? "good" : v >= 40 ? "mid" : "low"} style={`--meter:${v / 100}`}>
+                      <button type="button" class="cfg-layer-label" data-open-cat={c.id}>
+                        <span>{tx(c.name, lang)}</span>
+                        <span class="cfg-layer-meter" aria-hidden="true"><i></i></span>
+                      </button>
+                      <div class="cfg-nodes">
+                        {bricks.map(({ b, s }) => (
+                          <button type="button" class="cfg-node" data-brick={b.id} data-level={s.level} data-red={s.level > 0 ? (s.red ?? "single") : "single"}>
+                            <span class="cfg-node-name">{tx(b.short, lang)}</span>
+                            <span class="cfg-pips" aria-hidden="true"><i></i><i></i><i></i></span>
+                            <span class="cfg-node-warn" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M10 3 18 17H2zM10 8v4M10 14.5v.5" /></svg></span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              </div>
+              <div class="cfg-rail">
+                <p class="cfg-rail-label">{T.transverse}</p>
+                {rail.map(({ c, v, bricks }) => (
+                  <section class="cfg-layer" data-cat={c.id} data-grade={v >= 70 ? "good" : v >= 40 ? "mid" : "low"} style={`--meter:${v / 100}`}>
+                    <button type="button" class="cfg-layer-label" data-open-cat={c.id}>
+                      <span>{tx(c.name, lang)}</span>
+                      <span class="cfg-layer-meter" aria-hidden="true"><i></i></span>
+                    </button>
+                    <div class="cfg-nodes">
+                      {bricks.map(({ b, s }) => (
+                        <button type="button" class="cfg-node" data-brick={b.id} data-level={s.level} data-red={s.level > 0 ? (s.red ?? "single") : "single"}>
+                          <span class="cfg-node-name">{tx(b.short, lang)}</span>
+                          <span class="cfg-pips" aria-hidden="true"><i></i><i></i><i></i></span>
+                          <span class="cfg-node-warn" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M10 3 18 17H2zM10 8v4M10 14.5v.5" /></svg></span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="cfg-viewswitch" role="group" aria-label={T.paneLabel}>
           <button type="button" data-pane-btn="layers" aria-pressed="true">{T.paneLayers}</button>
           <button type="button" data-pane-btn="network" aria-pressed="false">{T.paneNetwork}</button>
+          <button type="button" class="cfg-fs" data-fullscreen aria-pressed="false" aria-label={T.fullscreen} title={T.fullscreen} hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path class="cfg-fs-in" d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" /><path class="cfg-fs-out" d="M8 3v5H3M12 3v5h5M8 17v-5H3M12 17v-5h5" /></svg>
+          </button>
         </div>
         <div class="cfg-hud" data-hud role="group" aria-label={T.hudLabel}></div>
       </div>

@@ -614,6 +614,9 @@ export function startSession(container: HTMLElement, def: ScenarioDef, level: Le
               l.verdict ? el("span", { class: "note small muted", text: S.actions.find((a) => a.t === l.t && l.text.startsWith(ui.actions[a.action]))?.note ?? "" }) : null)
           ))))
       ),
+      def.configurator ? el("a", { class: "lab-cfg", href: `/${lang}/configurateur/?sim=${def.configurator}` },
+        el("span", {}, el("b", { text: ui.cfgTitle }), el("span", { class: "small muted", text: ui.cfgText })),
+        el("span", { class: "lab-cfg-go", text: `${ui.cfgGo} →` })) : null,
       el("div", { class: "dialog-f" },
         el("button", { class: "btn ghost", onclick: () => onExit() }, ui.backToLab),
         el("button", { class: "btn ghost", onclick: () => onExit({ same: true }) }, ui.replaySame),

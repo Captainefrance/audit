@@ -1,5 +1,6 @@
 ---
 import LanguageSwitcher from "./LanguageSwitcher.astro";
+import { architectureLive } from "../lib/architecture";
 import { localePath, splitLocale, t, type Lang } from "../i18n";
 
 interface Props {
@@ -11,7 +12,7 @@ const { lang, paths } = Astro.props;
 const navItems = [
   { path: "/", label: t(lang, "nav.home") },
   { path: "/news", label: t(lang, "nav.news") },
-  { path: "/architecture", label: t(lang, "nav.architecture") },
+  ...((await architectureLive()) ? [{ path: "/architecture", label: t(lang, "nav.architecture") }] : []),
   { path: "/configurateur", label: t(lang, "nav.configurator") },
   { path: "/labo", label: t(lang, "nav.labo") },
   { path: "/a-propos", label: t(lang, "nav.about") },

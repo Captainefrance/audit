@@ -7,6 +7,7 @@ source:
   name: IT-Connect
   url: https://www.it-connect.fr/cyberattaque-credit-mutuel-arkea-fortuneo-133-millions/
 tags: [Finance]
+scenario: supplier
 cover: transfer
 points:
   - "On 4 November, the French bank confirmed a cyberattack that enabled fraudulent transactions."

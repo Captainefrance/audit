@@ -6,7 +6,7 @@ import LayerCard from "../../../components/LayerCard.astro";
 import ToolCard from "../../../components/ToolCard.astro";
 import ExternalCard from "../../../components/ExternalCard.astro";
 import ScenarioPlayer from "../../../components/ScenarioPlayer.astro";
-import { getLangStaticPaths, t, type Lang } from "../../../i18n";
+import { getLangStaticPaths, localePath, t, type Lang } from "../../../i18n";
 import { getLayerPanels, resolveGraph } from "../../../lib/architecture";
 import { resolveScenarios } from "../../../lib/scenarios";
 
@@ -18,6 +18,8 @@ const topExternals = externals.filter((e) => e.placement === "top");
 const bottomExternals = externals.filter((e) => e.placement === "bottom");
 const scenarios = resolveScenarios(lang);
 const hasContent = layers.some((l) => l.tools.length > 0);
+// Sans contenu publié, la page cède la place au configurateur.
+if (!hasContent) return Astro.redirect(localePath(lang, "/configurateur"), 301);
 
 // Scrollytelling seulement si au moins une couche a un texte ; sinon schéma statique complet.
 const panelEntries = await getLayerPanels(lang);

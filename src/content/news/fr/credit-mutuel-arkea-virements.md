@@ -7,6 +7,7 @@ source:
   name: IT-Connect
   url: https://www.it-connect.fr/cyberattaque-credit-mutuel-arkea-fortuneo-133-millions/
 tags: [Finance]
+scenario: supplier
 cover: transfer
 points:
   - "Le 4 novembre, la banque a confirmé une attaque informatique ayant permis des opérations frauduleuses."

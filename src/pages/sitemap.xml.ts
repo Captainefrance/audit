@@ -2,7 +2,7 @@ import type { APIContext } from "astro";
 import { getCollection } from "astro:content";
 import { defaultLang, localePath, locales, type Lang } from "../i18n";
 import { pageTranslations } from "../i18n/pages";
-import { architectureTranslations, resolveArchitecture } from "../lib/architecture";
+import { architectureLive, architectureTranslations, resolveArchitecture } from "../lib/architecture";
 import { translationInfo } from "../lib/collections";
 
 /** Une page = son chemin (sans locale) dans chaque langue où le contenu existe réellement. */
@@ -23,8 +23,8 @@ export async function GET(context: APIContext) {
     same("/news/", pageTranslations.news),
     same("/labo/", pageTranslations.labo),
     same("/configurateur/", pageTranslations.configurateur),
-    same("/architecture/", await architectureTranslations()),
   ];
+  if (await architectureLive()) pages.push(same("/architecture/", await architectureTranslations()));
 
   const seen = new Set<string>();
   const collect = (entries: { data: { translationKey: string } }[], base: string) => {

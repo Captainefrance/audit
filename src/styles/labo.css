@@ -281,3 +281,10 @@
 @media (prefers-reduced-motion: reduce) {
   .lab-game .toast { animation: none; }
 }
+
+/* Fin de partie : passerelle vers le configurateur. */
+.lab-game .lab-cfg { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 24px 18px; padding: 14px 16px; border: 1px solid var(--lab-line); border-radius: 12px; background: var(--lab-surface-2); color: inherit; text-decoration: none; transition: border-color 0.2s, transform 0.2s; }
+.lab-game .lab-cfg:hover { border-color: #4f7fbf; transform: translateY(-1px); }
+.lab-game .lab-cfg > span:first-child { display: grid; gap: 3px; }
+.lab-game .lab-cfg-go { flex: none; font-weight: 600; color: #4f7fbf; }
+@media (prefers-reduced-motion: reduce) { .lab-game .lab-cfg { transition: none; } }
