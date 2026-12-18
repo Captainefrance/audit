@@ -25,6 +25,8 @@ export interface AttackStep {
   passed: Txt;
   blockers?: readonly Defense[];
   detectors?: readonly Defense[];
+  /** Second recours si l'étape est bloquée : l'attaquant change d'angle (une fois par scénario). */
+  alt?: AttackStep;
 }
 
 export interface Scenario {
@@ -53,6 +55,12 @@ export const SCENARIOS: readonly Scenario[] = [
         title: { fr: "E-mail piégé" },
         passed: { fr: "Une fausse facture avec pièce jointe arrive dans les boîtes de réception." },
         blockers: [D("La passerelle détecte la pièce jointe malveillante dans son bac à sable.", ["mailsec", 3])],
+        alt: {
+          id: "drive-by", at: "webfilter",
+          title: { fr: "Plan B : site piégé" },
+          passed: { fr: "L'e-mail est bloqué ; l'attaquant pousse un lien vers un site compromis par SMS, et le poste télécharge la charge." },
+          blockers: [D("Le filtrage web bloque le site compromis.", ["webfilter", 2])],
+        },
       },
       {
         id: "exec", at: "postes",
@@ -159,6 +167,12 @@ export const SCENARIOS: readonly Scenario[] = [
           D("Le WAF bloque la tentative d'exploitation.", ["waf", 2]),
           D("Le correctif était déjà appliqué, dans les délais.", ["patch", 3]),
         ],
+        alt: {
+          id: "vpn-flaw", at: "remote",
+          title: { fr: "Plan B : faille de l'accès distant" },
+          passed: { fr: "Le site est protégé ; l'attaquant vise l'équipement VPN, lui aussi exposé et pas à jour." },
+          blockers: [D("Accès par application (ZTNA) : aucun équipement VPN exposé à attaquer.", ["remote", 3])],
+        },
       },
       {
         id: "persist", at: "dmz",
@@ -193,5 +207,223 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
     impact: { fr: "Données clients publiées ou revendues : notification à la CNIL, atteinte à la réputation." },
     aftermath: [D("Données chiffrées avec des clés séparées : la fuite est inexploitable.", ["encryption", 3])],
+  },
+  {
+    id: "supplier",
+    title: { fr: "Prestataire compromis" },
+    summary: { fr: "Les accès d'un prestataire d'infogérance sont volés chez lui ; l'attaquant entre avec ses droits d'administration." },
+    basedOn: { fr: "l'attaque de la chaîne d'approvisionnement Kaseya VSA (2021) et les alertes de l'ANSSI sur les prestataires" },
+    steps: [
+      {
+        id: "steal", at: "remoteUsers",
+        title: { fr: "Vol des accès du prestataire" },
+        passed: { fr: "Le poste d'un technicien du prestataire est piraté : ses accès à vos systèmes sont dérobés." },
+      },
+      {
+        id: "login", at: "remote",
+        title: { fr: "Connexion avec le compte du prestataire" },
+        passed: { fr: "L'attaquant se connecte à votre accès distant avec le compte du technicien." },
+        blockers: [
+          D("Le MFA demande un second facteur que l'attaquant n'a pas.", ["mfa", 2]),
+          D("Accès par application (ZTNA) : le compte du prestataire n'ouvre qu'un seul outil.", ["remote", 3]),
+        ],
+        detectors: [D("Le SIEM repère une connexion du prestataire hors de ses horaires habituels.", ["logs", 2], ["siem", 2])],
+      },
+      {
+        id: "admin", at: "compute",
+        title: { fr: "Prise en main des serveurs" },
+        passed: { fr: "Avec les droits d'administration du prestataire, il ouvre une session sur chaque serveur." },
+        blockers: [D("Le prestataire ne passe que par le bastion, chaque session est validée et enregistrée.", ["bastion", 2])],
+        detectors: [D("Le bastion enregistre la session et signale les commandes inhabituelles.", ["bastion", 1], ["logs", 2])],
+      },
+      {
+        id: "wipe", at: "backup",
+        title: { fr: "Suppression des sauvegardes" },
+        passed: { fr: "L'outil d'administration du prestataire supprime aussi les sauvegardes." },
+        blockers: [D("Copie immuable hors ligne : même un administrateur ne peut pas l'effacer.", ["backup", 3])],
+      },
+      {
+        id: "deploy", at: "compute",
+        title: { fr: "Déploiement du rançongiciel" },
+        passed: { fr: "Le rançongiciel est poussé sur tous les serveurs en même temps par l'outil d'administration." },
+        blockers: [D("L'EDR avancé reconnaît le chiffrement massif et isole les serveurs.", ["edr", 3])],
+        detectors: [D("L'EDR détecte le chiffrement en cours.", ["edr", 2])],
+      },
+    ],
+    impact: { fr: "Tous les serveurs gérés par le prestataire sont chiffrés d'un coup, sans alerte préalable." },
+    aftermath: [
+      D("Sauvegardes intactes : restauration possible.", ["backup", 3]),
+      D("Plan de reprise testé : l'ordre de redémarrage est connu.", ["pra", 2]),
+    ],
+  },
+  {
+    id: "laptop",
+    title: { fr: "Portable volé" },
+    summary: { fr: "Un portable professionnel disparaît dans un train ; ses données et ses accès sont exploités." },
+    basedOn: { fr: "les notifications de violation de données les plus fréquentes reçues par la CNIL" },
+    steps: [
+      {
+        id: "theft", at: "postes",
+        title: { fr: "Vol du portable" },
+        passed: { fr: "Un portable est volé en veille, avec une session encore ouverte." },
+      },
+      {
+        id: "disk", at: "postes",
+        title: { fr: "Lecture du disque" },
+        passed: { fr: "Le disque est retiré et lu sur une autre machine : documents, mots de passe enregistrés." },
+        blockers: [D("Le disque est chiffré : son contenu est illisible.", ["encryption", 1])],
+        alt: {
+          id: "session", at: "remote",
+          title: { fr: "Plan B : session encore ouverte" },
+          passed: { fr: "Le disque est illisible, mais la session en veille donne accès au VPN de l'entreprise." },
+          blockers: [D("Le poste déclaré volé est révoqué et effacé à distance.", ["mdm", 2])],
+        },
+      },
+      {
+        id: "access", at: "compute",
+        title: { fr: "Accès aux partages de fichiers" },
+        passed: { fr: "Les partages réseau de l'utilisateur sont parcourus et copiés." },
+        blockers: [D("Accès conditionnel : un poste non conforme n'atteint plus les serveurs.", ["idp", 3], ["mdm", 2])],
+        detectors: [D("Les règles de fuite repèrent un accès massif à des documents sensibles.", ["dlp", 2])],
+      },
+      {
+        id: "leak", at: "internet",
+        title: { fr: "Fuite des données" },
+        passed: { fr: "Fichiers clients et données personnelles sont revendus." },
+        blockers: [D("Le DLP bloque la sortie des documents classés.", ["dlp", 3])],
+      },
+    ],
+    impact: { fr: "Fuite de données personnelles : notification à la CNIL sous 72 heures et information des personnes." },
+    aftermath: [D("Données chiffrées avec des clés séparées : la fuite est inexploitable.", ["encryption", 3])],
+  },
+  {
+    id: "insider",
+    title: { fr: "Menace interne" },
+    summary: { fr: "Un salarié sur le départ emporte le fichier clients chez un concurrent." },
+    basedOn: { fr: "les cas de fuite par des salariés relevés par la CNIL et le Clusif" },
+    steps: [
+      {
+        id: "intent", at: "postes",
+        title: { fr: "Préparation du départ" },
+        passed: { fr: "Un commercial qui part à la concurrence décide d'emporter des données." },
+      },
+      {
+        id: "browse", at: "compute",
+        title: { fr: "Accès hors de son périmètre" },
+        passed: { fr: "Ses droits, jamais revus, lui ouvrent les dossiers de toute l'équipe commerciale." },
+        blockers: [
+          D("Droits revus régulièrement : il n'accède qu'à ses propres clients.", ["dlp", 1], ["idp", 3]),
+          D("Microsegmentation : chaque application n'est ouverte qu'à ceux qui en ont besoin.", ["segmentation", 3]),
+        ],
+        detectors: [D("Le SIEM repère un volume d'accès anormal pour ce compte.", ["logs", 2], ["siem", 2])],
+      },
+      {
+        id: "usb", at: "postes",
+        title: { fr: "Copie sur clé USB" },
+        passed: { fr: "Les fichiers sont copiés sur une clé personnelle." },
+        blockers: [
+          D("Les ports USB sont bloqués par la gestion des postes.", ["mdm", 3]),
+          D("Le DLP bloque la copie de documents classés.", ["dlp", 2]),
+        ],
+        detectors: [D("L'EDR trace la copie massive vers un support amovible.", ["edr", 2])],
+        alt: {
+          id: "webmail", at: "webfilter",
+          title: { fr: "Plan B : envoi vers une messagerie personnelle" },
+          passed: { fr: "La clé est bloquée ; il envoie les fichiers vers sa messagerie personnelle." },
+          blockers: [
+            D("Le filtrage web bloque les messageries et partages personnels.", ["webfilter", 3]),
+            D("Le DLP bloque l'envoi de documents classés.", ["dlp", 3]),
+          ],
+        },
+      },
+      {
+        id: "gone", at: "internet",
+        title: { fr: "Départ avec les données" },
+        passed: { fr: "Le fichier clients est utilisé par le concurrent dès le mois suivant." },
+      },
+    ],
+    impact: { fr: "Clients démarchés par un concurrent ; recours juridique long et incertain." },
+  },
+  {
+    id: "ddos",
+    title: { fr: "Déni de service" },
+    summary: { fr: "Un botnet loué sature le site et l'extranet ; souvent une diversion ou le prélude à une demande de rançon." },
+    basedOn: { fr: "les vagues d'attaques DDoS revendiquées contre des sites français en 2023 et 2024" },
+    steps: [
+      {
+        id: "botnet", at: "internet",
+        title: { fr: "Location d'un botnet" },
+        passed: { fr: "Quelques centaines d'euros suffisent pour louer des dizaines de milliers de machines." },
+      },
+      {
+        id: "flood", at: "ddos",
+        title: { fr: "Saturation des liens" },
+        passed: { fr: "Le volume de trafic dépasse la capacité de la connexion Internet." },
+        blockers: [D("Le service anti-DDoS absorbe le volume en amont.", ["ddos", 2])],
+        detectors: [D("L'opérateur signale l'attaque et filtre une partie du trafic.", ["ddos", 1])],
+      },
+      {
+        id: "app", at: "waf",
+        title: { fr: "Saturation de l'application" },
+        passed: { fr: "Des requêtes coûteuses (recherche, connexion) épuisent les serveurs web." },
+        blockers: [
+          D("Le WAF limite le débit et filtre les robots.", ["waf", 3]),
+          D("Protection permanente et CDN : les pages sont servies depuis le réseau de distribution.", ["ddos", 3]),
+        ],
+        detectors: [D("Le WAF signale le pic de requêtes.", ["waf", 2])],
+      },
+      {
+        id: "down", at: "dmz",
+        title: { fr: "Site indisponible" },
+        passed: { fr: "Site et extranet sont hors ligne : commandes et rendez-vous perdus." },
+      },
+    ],
+    impact: { fr: "Plusieurs heures d'indisponibilité ; le chiffre d'affaires en ligne s'arrête pendant l'attaque." },
+    aftermath: [D("Site de secours actif : le trafic bascule ailleurs.", ["drsite", 3])],
+  },
+  {
+    id: "password",
+    title: { fr: "Mot de passe réutilisé" },
+    summary: { fr: "Le mot de passe d'un salarié, fuité sur un autre site, ouvre le VPN ; données volées puis serveurs chiffrés." },
+    basedOn: { fr: "les intrusions par accès distant sans MFA décrites dans les panoramas annuels de l'ANSSI" },
+    steps: [
+      {
+        id: "list", at: "internet",
+        title: { fr: "Mot de passe dans une fuite" },
+        passed: { fr: "Le mot de passe, réutilisé sur un site piraté, circule dans une liste en vente." },
+      },
+      {
+        id: "vpn", at: "remote",
+        title: { fr: "Connexion au VPN" },
+        passed: { fr: "L'attaquant se connecte au VPN avec l'identifiant et le mot de passe." },
+        blockers: [D("Le MFA demande un second facteur.", ["mfa", 1])],
+        detectors: [D("Le SIEM repère une connexion depuis un pays inhabituel.", ["logs", 2], ["siem", 2])],
+        alt: {
+          id: "portal", at: "idp",
+          title: { fr: "Plan B : portail web sans MFA" },
+          passed: { fr: "Le VPN demande un code ; le portail de messagerie en ligne, lui, n'en demande pas." },
+          blockers: [D("MFA sur toutes les applications, portails web compris.", ["mfa", 2])],
+        },
+      },
+      {
+        id: "recon", at: "switch",
+        title: { fr: "Reconnaissance du réseau" },
+        passed: { fr: "Depuis l'accès obtenu, il cartographie le réseau à la recherche de serveurs." },
+        blockers: [D("L'utilisateur distant ne voit que les applications autorisées.", ["segmentation", 2], ["remote", 2])],
+        detectors: [D("La détection réseau repère le balayage.", ["ndr", 1])],
+      },
+      {
+        id: "steal", at: "compute",
+        title: { fr: "Vol de données puis chiffrement" },
+        passed: { fr: "Les données sont copiées, puis les serveurs chiffrés : double extorsion." },
+        blockers: [D("L'EDR avancé isole les serveurs au premier signe de chiffrement.", ["edr", 3])],
+        detectors: [D("L'EDR détecte le chiffrement en cours.", ["edr", 2])],
+      },
+    ],
+    impact: { fr: "Données publiées si la rançon n'est pas payée, et serveurs à reconstruire." },
+    aftermath: [
+      D("Sauvegardes intactes : restauration possible.", ["backup", 3]),
+      D("Données chiffrées avec des clés séparées : la fuite est inexploitable.", ["encryption", 3]),
+    ],
   },
 ];

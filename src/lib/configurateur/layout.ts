@@ -33,7 +33,7 @@ const MIN_VIEW = { w: 940, h: 420 };
 const on = (c: Config, brick: string) => (c.bricks[brick]?.level ?? 0) > 0;
 
 /** Nœuds à dessiner pour cette configuration. */
-export function shownNodes(c: Config): Set<string> {
+export function shownNodes(c: Config, forced?: ReadonlySet<string>): Set<string> {
   const s = new Set<string>();
   for (const n of NODES) {
     let v: boolean;
@@ -42,15 +42,16 @@ export function shownNodes(c: Config): Set<string> {
     else if (n.id === "branches") v = c.sites > 1;
     else if (n.id === "dmz") v = c.risk.exposure !== "low" || on(c, "waf") || on(c, "ddos");
     else v = true;
-    if (v) s.add(n.id);
+    if (v || forced?.has(n.id)) s.add(n.id);
   }
   return s;
 }
 
 const half = (n: TopoNode) => (n.w ?? NODE.w) / 2;
 
-export function layout(c: Config): Layout {
-  const shown = shownNodes(c);
+/** `forced` : nœuds à placer même absents (étapes d'une simulation). */
+export function layout(c: Config, forced?: ReadonlySet<string>): Layout {
+  const shown = shownNodes(c, forced);
   const pos: Layout["pos"] = {};
   const badges: Layout["badges"] = {};
   for (const n of NODES) if (n.badges) badges[n.id] = n.badges.filter((b) => on(c, b));

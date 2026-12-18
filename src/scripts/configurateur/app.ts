@@ -1202,19 +1202,29 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   }, { signal }));
 
   const STEP_MS = 1800;
+  const KEY_SPEED = "cfg:speed:v1";
+  const SPEEDS = [1, 2, 4] as const;
+  let speed: (typeof SPEEDS)[number] = ((v) => (SPEEDS.includes(v as 1) ? (v as 1) : 1))(store.get<number>(KEY_SPEED));
   let runState: { sc: Scenario; run: Run; shown: number; playing: boolean; timer: number } | null = null;
+
+  /** Nœuds où se joue un scénario : affichés pendant la simulation, même absents (en pointillé). */
+  const scenarioNodes = (sc: Scenario) => new Set(sc.steps.flatMap((s) => (s.alt ? [s.at, s.alt.at] : [s.at])));
 
   function startRun(id: string) {
     const sc = SCENARIOS.find((x) => x.id === id)!;
     stopRun();
     runState = { sc, run: evaluate(cfg, sc, attacker), shown: 0, playing: true, timer: 0 };
+    topology.setForced(scenarioNodes(sc));
+    paintCanvas(cfg);
     topology.attack({ trail: [], marks: {} });
-    schedule(motion ? 450 : 0);
+    schedule(motion ? 650 : 0);
   }
   function stopRun() {
     if (runState) clearTimeout(runState.timer);
+    const had = !!runState;
     runState = null;
     topology.attack(null);
+    if (had) { topology.setForced(null); paintCanvas(cfg); }
   }
   /** Quitter la vue d'une simulation l'arrête et efface l'attaque du schéma. */
   function syncRun() {
@@ -1238,7 +1248,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     // Suivre la progression : dernière étape, puis verdict.
     panel.querySelector(done ? ".cfg-verdict" : "[data-new]")?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" });
     if (done) say(verdictTitle(r));
-    else if (r.playing) schedule(STEP_MS);
+    else if (r.playing) schedule(STEP_MS / speed);
   }
   function togglePlay() {
     const r = runState;
@@ -1256,20 +1266,37 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     step();
     renderPanel("none");
   }
+  function setSpeed(v: (typeof SPEEDS)[number]) {
+    speed = v;
+    store.set(KEY_SPEED, v);
+    if (runState?.playing) schedule(STEP_MS / speed);
+  }
 
   const MARK: Record<StepResult["status"], AttackMark> = { passed: "hit", detected: "detected", blocked: "blocked", contained: "contained" };
-  function paintAttack() {
-    const r = runState!;
-    const shown = r.run.results.slice(0, r.shown);
-    const trail: { from: string; to: string }[] = [];
+  /** Trajet de l'attaquant jusqu'à l'étape `upTo` (exclue) ; `focus` : nœud mis en avant. */
+  function attackState(r: NonNullable<typeof runState>, upTo: number, focus?: string) {
+    const trail: { from: string; to: string; failed?: boolean }[] = [];
     const marks: Record<string, AttackMark> = {};
     let at = "attacker";
-    for (const res of shown) {
+    let last = "attacker";
+    for (const res of r.run.results.slice(0, upTo)) {
+      if (res.pivot) {
+        // Tentative arrêtée : trait gris, l'attaquant repart d'où il était.
+        if (res.step.at !== at) trail.push({ from: at, to: res.step.at, failed: true });
+        marks[res.step.at] = "blocked";
+        last = res.step.at;
+        continue;
+      }
       if (res.step.at !== at) trail.push({ from: at, to: res.step.at });
       at = res.step.at;
+      last = at;
       marks[at] = MARK[res.status];
     }
-    topology.attack({ trail, marks, current: shown.length ? at : undefined }, motion);
+    return { trail, marks, current: focus ?? (upTo ? last : undefined) };
+  }
+  function paintAttack(focus?: string) {
+    const r = runState!;
+    topology.attack(attackState(r, r.shown, focus), motion && !focus);
   }
 
   function verdictTitle(r: NonNullable<typeof runState>): string {
@@ -1280,18 +1307,21 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   }
 
   function viewSim(): Kid[] {
+    const outcome = (id: string) => derived.res.runs.find((x) => x.id === id)!.run.outcome;
     return [
       header(T.simTitle, undefined, false),
       el("p", { class: "cfg-lead", text: T.simLead }),
+      field(T.attacker, segmented(T.attacker, "attacker", ATTACKERS.map((a) => ({ id: a, name: cap(T[`attacker_${a}`]) })), attacker, setAttacker), T[`attackerHelp_${attacker}`]),
       el("div", { class: "cfg-list" },
         SCENARIOS.map((sc) => el("button", {
           type: "button", class: "cfg-row cfg-row--tall", "data-key": `run:${sc.id}`,
           onclick: () => { go({ kind: "run", id: sc.id }); startRun(sc.id); },
         },
+          el("span", { class: "cfg-res-dot", "data-o": outcome(sc.id), title: T[`outcome_${outcome(sc.id)}`] }),
           el("span", { class: "cfg-row-main" },
             el("span", { class: "cfg-row-title", text: tx(sc.title, lang) }),
             el("span", { class: "cfg-row-desc", text: tx(sc.summary, lang) }),
-            el("span", { class: "cfg-row-sub", text: fill(T.simSteps, { n: sc.steps.length }) }),
+            el("span", { class: "cfg-row-sub", text: `${fill(T.simSteps, { n: sc.steps.length })} · ${T[`outcome_${outcome(sc.id)}`]}` }),
           ),
           svgIcon(ICON_NEXT),
         )),
@@ -1311,23 +1341,26 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         text: done ? T.simReplay : r?.playing ? T.simPause : T.simPlay }),
       el("button", { type: "button", class: "cfg-btn cfg-btn--ghost", "data-key": "sim:next", onclick: nextStep,
         disabled: !r || done ? true : undefined, text: T.simNext }),
-      !done && r ? el("span", { class: "cfg-sim-progress", text: fill(T.simProgress, { i: r.shown, n: sc.steps.length }) }) : null,
+      el("span", { class: "cfg-hud-spacer" }),
+      segmented(T.simSpeed, "speed", SPEEDS.map((v) => ({ id: String(v) as "1", name: `×${v}` })), String(speed) as "1", (v) => setSpeed(+v as 1)),
     );
 
+    let n = 0;
     const items = shown.map((res, i) => {
       const status = res.status;
       const why = res.defense ? tx(res.defense.why, lang) : "";
+      const num = res.alt ? "↳" : `${++n}.`;
       const line =
-        status === "blocked" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusBlocked }), " ", why)
+        status === "blocked" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusBlocked }), " ", why, res.pivot ? el("span", { class: "cfg-tl-pivot", text: ` ${T.simPivot}` }) : null)
         : status === "contained" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusContained }), " ",
             fill(T.simContainedWhy, { d: (r!.run.detectedAt + 1), soc: T.levels[cfg.bricks.soc.level] }))
         : status === "detected" ? el("p", { class: "cfg-tl-res is-warn" }, el("b", { text: T.simStatusDetected }), " ", why,
             cfg.bricks.soc.level === 0 ? el("span", { class: "cfg-muted", text: ` ${T.simNoSoc}` }) : null)
         : null;
-      return el("li", { class: "cfg-tl-item", "data-status": status, "data-new": i === shown.length - 1 ? "" : undefined },
+      return el("li", { class: "cfg-tl-item", "data-status": status, "data-alt": res.alt ? "" : undefined, "data-new": i === shown.length - 1 ? "" : undefined },
         el("span", { class: "cfg-tl-dot", "aria-hidden": "true" }),
         el("div", {},
-          el("p", { class: "cfg-tl-title", text: `${i + 1}. ${tx(res.step.title, lang)}` }),
+          el("p", { class: "cfg-tl-title", text: `${num} ${tx(res.step.title, lang)}` }),
           status === "blocked" || status === "contained" ? null : el("p", { class: "cfg-tl-text", text: tx(res.step.passed, lang) }),
           line,
         ),
@@ -1335,12 +1368,46 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     });
 
     return [
-      header(tx(sc.title, lang), T.simEyebrow),
+      header(tx(sc.title, lang), `${T.simEyebrow} · ${T.attacker.toLowerCase()} ${T[`attacker_${attacker}`]}`),
       el("p", { class: "cfg-help" }, `${T.simBasedOn} ${tx(sc.basedOn, lang)}.`),
       controls,
+      !done && r ? el("p", { class: "cfg-sim-progress", text: fill(T.simProgress, { i: shown.filter((x) => !x.alt).length, n: sc.steps.length }) }) : null,
       items.length ? el("ol", { class: "cfg-tl" }, items) : null,
       done ? verdict(r!) : null,
     ];
+  }
+
+  /** Récapitulatif du chemin (54) : une pastille par étape ; au survol, le nœud ressort sur le schéma. */
+  function recap(r: NonNullable<typeof runState>) {
+    const glyph = (res: StepResult) => (res.pivot ? "↺" : res.status === "passed" ? "✕" : res.status === "detected" ? "!" : "✓");
+    const nodeName = (id: string) => {
+      const n = NODES.find((x) => x.id === id)!;
+      return n.brick ? tx(BRICK_BY_ID.get(n.brick)!.short, lang) : tx(n.label!, lang);
+    };
+    const chips = r.run.results.map((res, i) => {
+      const chip = el("li", { class: "cfg-path-chip", "data-status": res.pivot ? "pivot" : res.status, tabindex: 0, title: tx(res.step.title, lang) },
+        el("i", { "aria-hidden": "true", text: glyph(res) }), nodeName(res.step.at));
+      const on = () => topology.attack(attackState(r, r.run.results.length, res.step.at), false);
+      const off = () => topology.attack(attackState(r, r.run.results.length), false);
+      chip.addEventListener("pointerenter", on, { signal });
+      chip.addEventListener("focus", on, { signal });
+      chip.addEventListener("pointerleave", off, { signal });
+      chip.addEventListener("blur", off, { signal });
+      if (motion) chip.style.animationDelay = `${i * 60}ms`;
+      return chip;
+    });
+    const det = r.run.detectedAt;
+    const stopper = r.run.results.find((x) => x.status === "blocked" && !x.pivot)?.defense;
+    const facts = [
+      fill(T.recapSteps, { n: r.run.results.length }),
+      det >= 0 ? fill(T.recapDetected, { n: det + 1 }) : T.recapUndetected,
+      stopper ? fill(T.recapStoppedBy, { b: stopper.all.map((x) => tx(BRICK_BY_ID.get(x.brick)!.short, lang)).join(" + ") }) : null,
+    ].filter(Boolean).join(" · ");
+    return el("div", { class: "cfg-recap" },
+      el("p", { class: "cfg-sub", text: T.recapTitle }),
+      el("ol", { class: "cfg-path" }, chips),
+      el("p", { class: "cfg-help", text: facts }),
+    );
   }
 
   function verdict(r: NonNullable<typeof runState>) {
@@ -1358,7 +1425,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         renderPanel("none");
       }, { signal });
       return el("li", { class: "cfg-fix-item" },
-        el("p", { class: "cfg-help", text: `${T.simAtStep} ${f.step + 1} · ${tx(sc.steps[f.step].title, lang)}` }),
+        el("p", { class: "cfg-help", text: `${T.simAtStep} ${f.step + 1} · ${tx(f.title, lang)}` }),
         el("p", { text: tx(f.defense.why, lang) }),
         btn,
       );
@@ -1369,6 +1436,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       run.outcome === "contained" ? el("p", { text: T.simContainedNote }) : null,
       run.aftermath.length ? el("ul", { class: "cfg-aftermath" },
         run.aftermath.map((a) => el("li", { "data-met": String(a.met) }, tx(a.defense.why, lang)))) : null,
+      recap(r),
       fixes.length
         ? el("div", { class: "cfg-fixes" }, el("p", { class: "cfg-sub", text: T.simFixes }), el("ul", {}, fixes))
         : run.outcome === "blocked" && run.results.length === 1 ? el("p", { class: "cfg-help", text: T.simNothing }) : null,

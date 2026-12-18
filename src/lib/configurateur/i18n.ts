@@ -190,6 +190,16 @@ const fr = {
   simAtStep: "Étape",
   simNothing: "Arrêtée dès la première étape : essayez un autre scénario ou un profil plus modeste.",
   redone: "Rétabli",
+  simSpeed: "Vitesse",
+  simPivot: "L'attaquant change d'angle.",
+  outcome_blocked: "arrêtée",
+  outcome_contained: "contenue",
+  outcome_compromised: "réussie",
+  recapTitle: "Chemin de l'attaque",
+  recapSteps: "{n} étapes",
+  recapDetected: "détectée à l'étape {n}",
+  recapUndetected: "jamais détectée",
+  recapStoppedBy: "arrêtée par {b}",
 };
 
 export type UiDict = typeof fr;

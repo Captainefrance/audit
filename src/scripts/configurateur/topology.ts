@@ -354,9 +354,10 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
 
   // ------------------------------------------------------------ peinture
   let painted = false;
+  let forced: Set<string> | null = null;
   function paint(p: TopoPaint) {
     const { cfg } = p;
-    L = layout(cfg);
+    L = layout(cfg, forced ?? undefined);
     const shown = L.shown;
 
     for (const n of NODES) {
@@ -499,6 +500,8 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
     paint,
     attack,
     setSim,
+    /** Nœuds affichés même absents (en pointillé) ; repeindre ensuite. */
+    setForced: (ids: Set<string> | null) => { forced = ids; },
     element: svg,
     /** Boîte d'un nœud ou d'une pastille de brique visible (transition entre les vues). */
     brickEl: (brick: string): Element | null => {
