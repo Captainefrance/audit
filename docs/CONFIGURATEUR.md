@@ -106,6 +106,25 @@ Quand un prérequis manque :
 - elle porte un badge d'avertissement ;
 - le panneau propose de corriger en un clic.
 
+## Vue réseau
+
+Le bouton **Couches / Réseau** en haut à droite du schéma bascule entre les deux vues. Le choix est mémorisé dans le navigateur.
+
+La vue réseau est une topologie SVG. Tout est déclaré dans `src/data/configurateur/topology.ts` :
+
+- **Nœuds** (`NODES`) : position, brique représentée, et briques affichées en pastilles sur le nœud (EDR, correctifs et MDM sur les postes, MFA sur l'annuaire…).
+- **Zones** (`ZONES`) : elles n'apparaissent séparément qu'à partir de la segmentation « standard ».
+  - En dessous, toutes se fondent en un seul « réseau interne, non cloisonné ».
+  - En microsegmentation, une cellule entoure chaque nœud.
+- **Flux** (`FLOWS`) : une suite de nœuds traversés, avec le même type de lien que la page Architecture (flux, authentification, administration, supervision, sauvegarde).
+  - Un nœud intermédiaire absent est contourné, et le tracé se raccorde en s'animant.
+  - Un flux ne s'affiche que si ses extrémités existent.
+  - `unless` sert aux chemins de repli : sans bastion, l'administration part directement des postes et s'affiche en rouge.
+
+Au survol d'un nœud, ses flux ressortent. La légende permet de masquer un type de flux.
+
+Cette vue servira de support à la simulation d'attaque.
+
 ## Repères (profils par défaut)
 
 | Profil | Score | Cible | Coût annuel | ETP |

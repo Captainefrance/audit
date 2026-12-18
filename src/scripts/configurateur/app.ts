@@ -6,6 +6,7 @@
  * fois (aperçu → couche → brique). Calculs : src/lib/configurateur/model.ts.
  */
 import { onPageLoad, reducedMotion } from "../../lib/page-lifecycle";
+import { createTopology } from "./topology";
 import { BRICKS, BRICK_BY_ID, CATEGORIES, CATEGORY_BY_ID, bricksOf } from "../../data/configurateur/bricks";
 import { GRADES, NIS2, PRESETS, SECTORS } from "../../data/configurateur/presets";
 import { fill, ui, type UiDict } from "../../lib/configurateur/i18n";
@@ -135,6 +136,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   // ---------------------------------------------------------------- schéma
 
   const nodes = new Map<string, HTMLButtonElement>();
+  let topology!: ReturnType<typeof createTopology>;
   const layerEls = new Map<CategoryId, HTMLElement>();
 
   function buildCanvas() {
@@ -164,7 +166,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     };
     const stack = CATEGORIES.filter((c) => !c.transverse).map((c) => layer(c.id));
     const rail = CATEGORIES.filter((c) => c.transverse).map((c) => layer(c.id));
-    canvas.replaceChildren(
+    const layersPane = el("div", { class: "cfg-pane", "data-pane": "layers" },
       el("div", { class: "cfg-map" },
         el("div", { class: "cfg-main" },
           el("div", { class: "cfg-internet" }, el("span", { text: T.internet })),
@@ -173,8 +175,37 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         el("div", { class: "cfg-rail" }, el("p", { class: "cfg-rail-label", text: T.transverse }), rail),
       ),
     );
+    const networkPane = el("div", { class: "cfg-pane cfg-pane--network", "data-pane": "network" });
+    canvas.replaceChildren(layersPane, networkPane);
     canvas.addEventListener("pointerleave", () => hoverCat(null), { signal });
+    topology = createTopology(networkPane, {
+      lang,
+      signal,
+      onBrick: (id) => go({ kind: "brick", id }),
+      onCat: (id) => go({ kind: "cat", id: id as CategoryId }),
+      levelLabel: (id) => levelName(BRICK_BY_ID.get(id)!, cfg.bricks[id].level),
+      warnLabel: T.prereqTitle,
+      legendLabel: T.flows,
+    });
   }
+
+  // ---------------------------------------------------------------- vue couches / réseau
+
+  const KEY_PANE = "cfg:pane:v1";
+  let pane: "layers" | "network" = store.get<string>(KEY_PANE) === "network" ? "network" : "layers";
+  const paneBtns = root.querySelectorAll<HTMLButtonElement>("[data-pane-btn]");
+  function setPane(next: typeof pane, animate = true) {
+    pane = next;
+    store.set(KEY_PANE, pane);
+    paneBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.paneBtn === pane)));
+    canvas.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => {
+      const on = p.dataset.pane === pane;
+      p.hidden = !on;
+      if (on && animate && motion) p.animate([{ opacity: 0, transform: "scale(.985)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: "cubic-bezier(.2,.7,.3,1)" });
+    });
+    canvas.scrollTop = 0;
+  }
+  paneBtns.forEach((b) => b.addEventListener("click", () => setPane(b.dataset.paneBtn as typeof pane), { signal }));
 
   function hoverCat(id: CategoryId | null) {
     for (const [cid, s] of layerEls) s.classList.toggle("is-hover", cid === id);
@@ -185,6 +216,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     const warned = new Set(d.issues.map((i) => i.rule.brick));
     const focusCat = view.kind === "cat" ? view.id : view.kind === "brick" ? BRICK_BY_ID.get(view.id)!.category : null;
     const selected = view.kind === "brick" ? view.id : null;
+    topology.paint({ cfg: c, warned, selected, preview: previewId, focusCat });
     canvas.querySelector<HTMLElement>(".cfg-map")!.dataset.focus = focusCat ?? "";
     for (const [cid, s] of layerEls) {
       s.classList.toggle("is-focus", cid === focusCat);
@@ -856,6 +888,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   // ---------------------------------------------------------------- démarrage
 
   buildCanvas();
+  setPane(pane, false);
   buildHud();
   paintCanvas(cfg);
   paintHud(derived);

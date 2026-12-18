@@ -17,6 +17,10 @@ const fr = {
   redo: "Rétablir",
   saved: "Mes configurations",
   internet: "Internet",
+  paneLabel: "Vue du schéma",
+  paneLayers: "Couches",
+  paneNetwork: "Réseau",
+  flows: "Flux",
   transverse: "Transverse",
   // indicateurs
   score: "Score",

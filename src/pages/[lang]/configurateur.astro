@@ -60,6 +60,10 @@ const modes = [
     <div class="cfg-body">
       <div class="cfg-stage">
         <div class="cfg-canvas" data-canvas></div>
+        <div class="cfg-viewswitch" role="group" aria-label={T.paneLabel}>
+          <button type="button" data-pane-btn="layers" aria-pressed="true">{T.paneLayers}</button>
+          <button type="button" data-pane-btn="network" aria-pressed="false">{T.paneNetwork}</button>
+        </div>
         <div class="cfg-hud" data-hud role="group" aria-label={T.hudLabel}></div>
       </div>
       <aside class="cfg-panel" data-panel aria-live="polite"></aside>
