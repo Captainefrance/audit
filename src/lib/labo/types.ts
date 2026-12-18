@@ -118,6 +118,8 @@ export interface ScenarioDef {
   summary: Localized;
   basedOn: Localized;
   skills: Localized[];
+  /** Scénario équivalent du configurateur (lien en fin de partie). */
+  configurator?: string;
   create: (ctx: { lang: Lang; level: Level; rng: () => number }) => ScenarioInstance;
 }
 

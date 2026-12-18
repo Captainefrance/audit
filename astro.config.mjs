@@ -13,6 +13,7 @@ export default defineConfig({
   redirects: {
     '/a-propos': '/fr/a-propos/',
     '/architecture': '/fr/architecture/',
+    '/configurateur': '/fr/configurateur/',
   },
   vite: {
     plugins: [tailwindcss()],

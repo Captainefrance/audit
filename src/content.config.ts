@@ -22,6 +22,8 @@ const news = defineCollection({
     cover: z.enum(["cold", "patch", "containers", "transfer", "chart", "cloud", "dots"]).default("dots"),
     /** Affichée en « Une » en haut de la liste (sinon : la plus récente). */
     featured: z.boolean().default(false),
+    /** Scénario du configurateur que la brève illustre (id de src/data/configurateur/attacks.ts). */
+    scenario: z.enum(["ransomware", "aitm", "exposed", "supplier", "laptop", "insider", "ddos", "password"]).optional(),
     draft: z.boolean().default(false),
   }),
 });

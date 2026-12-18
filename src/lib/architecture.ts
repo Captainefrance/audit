@@ -223,3 +223,8 @@ export async function architectureTranslations(): Promise<readonly Lang[]> {
   const layers = await resolveArchitecture(defaultLang);
   return layers.some((l) => l.tools.length > 0) ? locales : [defaultLang];
 }
+
+/** La page /architecture a-t-elle du contenu ? Sinon elle renvoie vers le configurateur. */
+export async function architectureLive(): Promise<boolean> {
+  return (await resolveArchitecture(defaultLang)).some((l) => l.tools.length > 0);
+}

@@ -7,6 +7,7 @@ source:
   name: BleepingComputer
   url: https://www.bleepingcomputer.com/news/security/ransomware-attack-disrupts-japans-idcf-cloud-used-by-govt-clients/
 tags: [Ransomware, Cloud]
+scenario: ransomware
 cover: cloud
 points:
   - "Le 7 octobre, quatre des six zones de la région Est d'IDCF Cloud, filiale de SoftBank, ont été chiffrées."

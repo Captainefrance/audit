@@ -7,6 +7,8 @@
  */
 import { onPageLoad, reducedMotion } from "../../lib/page-lifecycle";
 import { createTopology, type Tip } from "./topology";
+import { startTour } from "./tour";
+import { attachPanZoom } from "./pan";
 import { NODES } from "../../data/configurateur/topology";
 import { BRICKS, BRICK_BY_ID, CATEGORIES, CATEGORY_BY_ID, bricksOf } from "../../data/configurateur/bricks";
 import { GRADES, NIS2, PRESETS, SECTORS } from "../../data/configurateur/presets";
@@ -112,6 +114,10 @@ type View =
   | { kind: "sim" }
   | { kind: "run"; id: string };
 
+/** Scénario demandé par lien (?sim=…) en attente du montage définitif. */
+let pendingDeep: string | null = null;
+const KEY_TOUR = "cfg:tour:v1";
+
 function mount(root: HTMLElement, signal: AbortSignal) {
   const lang = (root.dataset.lang as Lang) ?? "fr";
   const T: UiDict = ui(lang);
@@ -165,12 +171,14 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   const layerEls = new Map<CategoryId, HTMLElement>();
 
   function buildCanvas() {
+    // La vue Couches est rendue au build ; le script la reprend telle quelle (sinon il la construit).
+    const ssr = canvas.querySelector<HTMLElement>('[data-pane="layers"]');
     const nodeFor = (b: BrickDef) => {
-      const n = el("button", { type: "button", class: "cfg-node", "data-brick": b.id },
+      const n = (ssr?.querySelector<HTMLButtonElement>(`.cfg-node[data-brick="${b.id}"]`) ?? el("button", { type: "button", class: "cfg-node", "data-brick": b.id },
         el("span", { class: "cfg-node-name", text: tx(b.short, lang) }),
         el("span", { class: "cfg-pips", "aria-hidden": "true" }, el("i"), el("i"), el("i")),
         el("span", { class: "cfg-node-warn", "aria-hidden": "true" }, svgIcon(ICON_WARN)),
-      ) as HTMLButtonElement;
+      )) as HTMLButtonElement;
       n.addEventListener("click", () => go({ kind: "brick", id: b.id }), { signal });
       n.addEventListener("pointerenter", () => hoverCat(b.category), { signal });
       nodes.set(b.id, n);
@@ -178,6 +186,13 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     };
     const layer = (cid: CategoryId) => {
       const c = CATEGORY_BY_ID.get(cid)!;
+      const pre = ssr?.querySelector<HTMLElement>(`.cfg-layer[data-cat="${cid}"]`);
+      if (pre) {
+        bricksOf(cid).forEach(nodeFor);
+        pre.querySelector("button")!.addEventListener("click", () => go({ kind: "cat", id: cid }), { signal });
+        layerEls.set(cid, pre);
+        return pre;
+      }
       const s = el("section", { class: "cfg-layer", "data-cat": cid },
         el("button", { type: "button", class: "cfg-layer-label", "data-open-cat": cid },
           el("span", { text: tx(c.name, lang) }),
@@ -191,7 +206,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     };
     const stack = CATEGORIES.filter((c) => !c.transverse).map((c) => layer(c.id));
     const rail = CATEGORIES.filter((c) => c.transverse).map((c) => layer(c.id));
-    const layersPane = el("div", { class: "cfg-pane", "data-pane": "layers" },
+    const layersPane = ssr ?? el("div", { class: "cfg-pane", "data-pane": "layers" },
       el("div", { class: "cfg-map" },
         el("div", { class: "cfg-main" },
           el("div", { class: "cfg-internet" }, el("span", { text: T.internet })),
@@ -201,7 +216,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       ),
     );
     const networkPane = el("div", { class: "cfg-pane cfg-pane--network", "data-pane": "network" });
-    canvas.replaceChildren(layersPane, networkPane);
+    canvas.querySelectorAll('[data-pane="network"]').forEach((e) => e.remove());
+    if (ssr) canvas.append(networkPane);
+    else canvas.replaceChildren(layersPane, networkPane);
     canvas.addEventListener("pointerleave", () => hoverCat(null), { signal });
     topology = createTopology(networkPane, {
       lang,
@@ -215,6 +232,8 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       warnLabel: T.prereqTitle,
       legend: { title: T.legendTitle, flows: T.flows, nodes: T.legendNodes, levels: [T.levels[1], T.levels[2], T.levels[3]], redundant: T.red_ha, warn: T.prereqTitle, hidden: T.legendHidden },
     });
+    networkPane.dataset.zoomHint = T.zoomHint;
+    attachPanZoom(networkPane, topology.element, { signal, resetLabel: T.zoomReset, motion });
   }
 
   /** Infobulle d'un nœud de la vue réseau : l'essentiel sans ouvrir le panneau. */
@@ -1323,8 +1342,10 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
   type Mode = "configure" | "analyze" | "simulate";
   let mode: Mode = "configure";
+  root.dataset.mode = mode;
   let paneBeforeSim: typeof pane = pane;
   const modeBtns = root.querySelectorAll<HTMLButtonElement>("[data-mode]");
+  modeBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === mode)));
 
   function setMode(next: Mode) {
     if (next === mode) return;
@@ -1633,7 +1654,27 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   renderPanel("none");
   syncBar();
   root.classList.add("is-ready");
-  if (motion) {
+  // Lien profond depuis le Labo ou la Veille : ?sim=<scénario> lance la simulation.
+  const deep = new URLSearchParams(location.search).get("sim") ?? pendingDeep;
+  if (deep && SCENARIOS.some((x) => x.id === deep)) {
+    // Le montage peut être rejoué aussitôt (chargement puis astro:page-load) : on lance sur le dernier.
+    pendingDeep = deep;
+    history.replaceState(history.state, "", location.pathname);
+    setTimeout(() => {
+      if (signal.aborted) return;
+      pendingDeep = null;
+      playScenario(deep);
+    }, 120);
+  } else {
+    if (!store.get<boolean>(KEY_TOUR)) {
+      startTour([
+        { target: () => presetSel, title: T.tour1Title, text: T.tour1Text, doneOn: "change" },
+        { target: () => brickElIn("firewall") as HTMLElement | null, title: T.tour2Title, text: T.tour2Text, doneOn: "click" },
+        { target: () => root.querySelector<HTMLElement>('[data-mode="simulate"]'), title: T.tour3Title, text: T.tour3Text, doneOn: "click" },
+      ], { next: T.tourNext, skip: T.tourSkip, done: T.tourDone, step: T.tourStep }, signal, () => store.set(KEY_TOUR, true), motion);
+    }
+  }
+  if (!deep && motion) {
     // Entrée : les briques apparaissent couche par couche.
     pulse([...CATEGORIES].sort((a, b) => Number(!!a.transverse) - Number(!!b.transverse)).flatMap((c) => bricksOf(c.id).map((b) => b.id)));
   }

@@ -652,9 +652,9 @@
 .cfg-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c-warn); flex: none; }
 
 .cfg-levelbar { display: flex; gap: 3px; flex: none; }
-.cfg-levelbar i { width: 10px; height: 10px; border-radius: 3px; border: 1px dashed var(--c-line-2); transition: background-color 0.3s, border-color 0.3s; }
-.cfg-levelbar i[data-level="1"] { border: 1px solid var(--c-line-2); background: #fff; }
-.cfg-levelbar i[data-level="2"] { border: 1px solid #9db6d6; background: var(--c-accent-soft); }
+.cfg-levelbar i { width: 10px; height: 10px; border-radius: 3px; border: 1px dashed #cbd5e1; transition: background-color 0.3s, border-color 0.3s; }
+.cfg-levelbar i[data-level="1"] { border: 1px solid #94a3b8; background: #e2e8f0; }
+.cfg-levelbar i[data-level="2"] { border: 1px solid #5b8bc4; background: #b9cfe8; }
 .cfg-levelbar i[data-level="3"] { border: 1px solid var(--c-accent); background: var(--c-accent); }
 .cfg-mini-meter { position: relative; display: block; width: 52px; height: 4px; border-radius: 2px; background: var(--c-line); overflow: hidden; flex: none; }
 .cfg-mini-meter i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--v)); background: var(--c-mid); }
@@ -752,15 +752,21 @@
 .cfg-parts b { color: var(--c-ink); }
 
 /* ------------------------------------------------------------------ entrée */
-.cfg:not(.is-ready) .cfg-body { opacity: 0; }
-.cfg.is-ready .cfg-body { animation: cfg-enter 0.5s var(--ease); }
+/* Le schéma (rendu au build) est là d'emblée ; panneau, indicateurs et commandes arrivent avec le script. */
+.cfg:not(.is-ready) :is(.cfg-panel, .cfg-hud, .cfg-viewswitch) { opacity: 0; }
+.cfg:not(.is-ready) .cfg-node { pointer-events: none; }
+.cfg.is-ready :is(.cfg-panel, .cfg-hud) { animation: cfg-enter 0.45s var(--ease) backwards; }
+.cfg.is-ready .cfg-hud { animation-delay: 80ms; }
+.cfg.is-ready .cfg-viewswitch { animation: cfg-fade 0.3s var(--ease) 0.15s backwards; }
 @keyframes cfg-enter { from { opacity: 0; transform: translateY(8px); } }
+@keyframes cfg-fade { from { opacity: 0; } }
 
 /* ------------------------------------------------------------------ petits écrans : panneau sous le schéma */
 @media (max-width: 899px) {
   .cfg { width: calc(100vw - 16px); margin-left: calc(50% - 50vw + 8px); }
   .cfg-body { display: block; height: auto; overflow: visible; border: 0; box-shadow: none; background: none; }
-  .cfg-stage { height: 78dvh; border: 1px solid var(--c-line); border-radius: 14px; overflow: hidden; }
+  .cfg-stage { height: auto; border: 1px solid var(--c-line); border-radius: 14px; overflow: hidden; }
+  .cfg-canvas { height: 62dvh; min-height: 340px; }
   .cfg-canvas { padding: 14px 14px 12px; }
   .cfg-map { grid-template-columns: 1fr; min-width: 0; }
   .cfg-layer { grid-template-columns: 1fr; }
@@ -780,7 +786,14 @@
   .cfg-weak-fix { display: none; }
   .cfg-panel { margin-top: 12px; border: 1px solid var(--c-line); border-radius: 14px; overflow: visible; }
   .cfg-modes { order: 3; }
+  /* Vue réseau : le schéma tient dans l'écran ; on pince pour zoomer. */
+  .cfg-pane--network { overflow: hidden; touch-action: pan-y; padding-top: 44px; min-height: 0; }
+  .cfg-pane--network[data-zoomed] { touch-action: none; }
+  .cfg-pane--network .topo { min-width: 0; }
+  .cfg-pane--network:not([data-zoomed])::after { content: attr(data-zoom-hint); position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 4px 10px; border-radius: 999px; background: rgb(15 27 45 / 0.75); color: #fff; font-size: 0.72rem; white-space: nowrap; pointer-events: none; }
+  .cfg[data-mode="simulate"] .cfg-pane--network::after { display: none; }
 }
+.topo-zoom-reset { position: absolute; left: 50%; bottom: 10px; z-index: 3; transform: translateX(-50%); padding: 6px 12px; border: 1px solid var(--c-line); border-radius: 999px; background: rgb(255 255 255 / 0.95); color: var(--c-accent); font-size: 0.8rem; font-weight: 600; box-shadow: 0 6px 16px -10px rgb(15 27 45 / 0.4); animation: cfg-fade 0.2s var(--ease); }
 
 @media (prefers-reduced-motion: reduce) {
   .cfg *,
@@ -842,3 +855,23 @@
 .topo-node[data-hint] .topo-box { stroke: var(--c-accent-2); stroke-width: 2.5; }
 .topo-badge[data-hint] circle, .topo-badge[data-hint] rect { stroke: var(--c-accent-2); stroke-width: 2; }
 @keyframes cfg-rise { from { transform: translateY(6px); opacity: 0; } }
+
+/* ---------------------------------------------------------------- visite guidée */
+.cfg-tour { position: fixed; z-index: 60; width: min(290px, calc(100vw - 24px)); padding: 14px 16px 12px; border-radius: 14px; background: #0f1b2d; color: #e2e8f0; box-shadow: 0 18px 40px -16px rgb(15 27 45 / 0.55); opacity: 0; transform: translateY(6px) scale(0.98); pointer-events: none; transition: opacity 0.25s var(--ease, ease), transform 0.3s var(--ease, ease), left 0.35s var(--ease, ease), top 0.35s var(--ease, ease); }
+.cfg-tour[data-side="above"] { transform: translateY(-6px) scale(0.98); }
+.cfg-tour.is-in { opacity: 1; transform: none; pointer-events: auto; }
+.cfg-tour-arrow { position: absolute; top: -6px; width: 12px; height: 12px; margin-left: -6px; background: #0f1b2d; transform: rotate(45deg); border-radius: 2px; }
+.cfg-tour[data-side="above"] .cfg-tour-arrow { top: auto; bottom: -6px; }
+.cfg-tour-count { font-size: 0.7rem; letter-spacing: 0.08em; color: #8fb3e0; font-variant-numeric: tabular-nums; }
+.cfg-tour-title { margin-top: 2px; font-weight: 600; color: #fff; }
+.cfg-tour-text { margin-top: 4px; font-size: 0.86rem; line-height: 1.45; color: #cbd5e1; }
+.cfg-tour-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+.cfg-tour-skip { border: 0; background: none; padding: 4px 0; color: #94a3b8; font-size: 0.8rem; cursor: pointer; }
+.cfg-tour-skip:hover { color: #fff; }
+.cfg-tour-next { border: 0; border-radius: 8px; padding: 6px 12px; background: #fff; color: #0f1b2d; font-weight: 600; font-size: 0.82rem; cursor: pointer; }
+.cfg-tour-next:hover { background: #dce8f5; }
+.cfg-tour-ring { position: fixed; z-index: 59; border-radius: 12px; pointer-events: none; box-shadow: 0 0 0 2px #2f6fb2, 0 0 0 6px rgb(47 111 178 / 0.18); animation: cfg-tour-pulse 1.6s ease-in-out infinite; transition: left 0.35s ease, top 0.35s ease, width 0.35s ease, height 0.35s ease; }
+@keyframes cfg-tour-pulse { 50% { box-shadow: 0 0 0 2px #2f6fb2, 0 0 0 10px rgb(47 111 178 / 0.08); } }
+@media (prefers-reduced-motion: reduce) {
+  .cfg-tour, .cfg-tour-ring { transition: none; animation: none; }
+}

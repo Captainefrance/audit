@@ -7,6 +7,7 @@ source:
   name: BleepingComputer
   url: https://www.bleepingcomputer.com/news/security/maersk-confirms-data-breach-as-whitearmor-ransomware-demands-5-million/
 tags: [Ransomware]
+scenario: exposed
 cover: containers
 points:
   - "Maersk confirme une intrusion dans un ancien système issu d'un rachat ; aucune donnée sensible divulguée selon le groupe."
