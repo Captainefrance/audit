@@ -1,71 +1,88 @@
 /**
- * Vue réseau du configurateur : position des nœuds, zones et flux.
- * Coordonnées en unités du viewBox (VIEW). Un nœud lié à une brique (`brick`) apparaît en
- * fantôme quand la brique est absente ; les flux qui le traversent se raccordent alors en ligne droite.
+ * Vue réseau du configurateur : nœuds, zones et flux.
+ *
+ * Les positions ne sont pas fixes : src/lib/configurateur/layout.ts les calcule à chaque
+ * changement à partir de ce qui est en place. Une brique absente n'est pas dessinée, une bande
+ * vide se replie, les zones se recalent sur leur contenu. Chaque nœud déclare donc seulement
+ * où il se range (`slot`), pas où il est.
  */
 import type { LinkType } from "../architecture";
 import type { Txt } from "../../lib/configurateur/types";
 
-export const VIEW = { w: 1140, h: 640 } as const;
 export const NODE = { w: 132, h: 42 } as const;
+
+/** Bandes horizontales du haut du schéma, de l'extérieur vers le cœur du réseau. */
+export type BandId = "top" | "edge" | "perim" | "core";
+export type ZoneId = "users" | "servers" | "dmz" | "admin" | "data";
+
+export type Slot =
+  | { band: BandId; x: number }
+  | { zone: ZoneId }
+  | { side: true };
 
 export interface TopoNode {
   id: string;
-  /** Brique représentée par ce nœud. Absent = nœud fixe (toujours présent). */
+  /** Brique représentée par ce nœud. Absent = nœud fixe. */
   brick?: string;
   /** Libellé d'un nœud fixe (une brique utilise son nom court). */
   label?: Txt;
-  x: number;
-  y: number;
+  slot: Slot;
   w?: number;
   kind?: "cloud" | "host" | "attacker";
   /** Visible uniquement pendant une simulation. */
   simOnly?: boolean;
   /** Briques affichées en pastilles sur ce nœud. */
   badges?: readonly string[];
-  /** Zone d'appartenance quand le réseau est segmenté. */
-  zone?: ZoneId;
 }
 
+/** Ordre de déclaration = ordre d'empilement dans une zone ou dans la colonne de droite. */
 export const NODES: readonly TopoNode[] = [
-  { id: "internet", label: { fr: "Internet" }, x: 500, y: 40, w: 150, kind: "cloud" },
-  { id: "attacker", label: { fr: "Attaquant" }, x: 830, y: 40, w: 120, kind: "attacker", simOnly: true },
-  { id: "remoteUsers", label: { fr: "Télétravailleurs" }, x: 130, y: 40, kind: "host" },
-  { id: "wan", brick: "wan", x: 500, y: 110 },
-  { id: "mailsec", brick: "mailsec", x: 320, y: 110 },
-  { id: "ddos", brick: "ddos", x: 680, y: 110 },
-  { id: "firewall", brick: "firewall", x: 500, y: 180 },
-  { id: "webfilter", brick: "webfilter", x: 320, y: 180 },
-  { id: "waf", brick: "waf", x: 680, y: 180 },
-  { id: "remote", brick: "remote", x: 130, y: 180 },
-  { id: "switch", brick: "switch", x: 500, y: 250, badges: ["nac"] },
-  { id: "ndr", brick: "ndr", x: 320, y: 250 },
-  { id: "postes", label: { fr: "Postes de travail" }, x: 220, y: 375, kind: "host", badges: ["edr", "patch", "mdm"], zone: "users" },
-  { id: "wifi", brick: "wifi", x: 220, y: 460, zone: "users" },
-  { id: "compute", brick: "compute", x: 560, y: 375, badges: ["hardening"], zone: "servers" },
-  { id: "idp", brick: "idp", x: 560, y: 460, badges: ["mfa"], zone: "servers" },
-  { id: "dmz", label: { fr: "Services exposés" }, x: 815, y: 375, w: 128, kind: "host", zone: "dmz" },
-  { id: "bastion", brick: "bastion", x: 482, y: 568, w: 120, zone: "admin" },
-  { id: "backup", brick: "backup", x: 690, y: 568, badges: ["encryption", "dlp"], zone: "data" },
-  { id: "logs", brick: "logs", x: 1050, y: 300, w: 120 },
-  { id: "siem", brick: "siem", x: 1050, y: 390, w: 120 },
-  { id: "soc", brick: "soc", x: 1050, y: 480, w: 120 },
-  { id: "drsite", brick: "drsite", x: 1050, y: 590, w: 120, badges: ["pra"] },
+  { id: "internet", label: { fr: "Internet" }, slot: { band: "top", x: 500 }, w: 150, kind: "cloud" },
+  { id: "attacker", label: { fr: "Attaquant" }, slot: { band: "top", x: 830 }, w: 120, kind: "attacker", simOnly: true },
+  { id: "remoteUsers", label: { fr: "Télétravailleurs" }, slot: { band: "top", x: 130 }, kind: "host" },
+  { id: "branches", label: { fr: "Autres sites" }, slot: { band: "top", x: 306 }, w: 120, kind: "host" },
+  { id: "mailsec", brick: "mailsec", slot: { band: "edge", x: 320 } },
+  { id: "wan", brick: "wan", slot: { band: "edge", x: 500 } },
+  { id: "ddos", brick: "ddos", slot: { band: "edge", x: 680 } },
+  { id: "remote", brick: "remote", slot: { band: "perim", x: 130 } },
+  { id: "webfilter", brick: "webfilter", slot: { band: "perim", x: 320 } },
+  { id: "firewall", brick: "firewall", slot: { band: "perim", x: 500 } },
+  { id: "waf", brick: "waf", slot: { band: "perim", x: 680 } },
+  { id: "ndr", brick: "ndr", slot: { band: "core", x: 320 } },
+  { id: "switch", brick: "switch", slot: { band: "core", x: 500 }, badges: ["nac"] },
+  { id: "postes", label: { fr: "Postes de travail" }, slot: { zone: "users" }, kind: "host", badges: ["edr", "patch", "mdm"] },
+  { id: "wifi", brick: "wifi", slot: { zone: "users" } },
+  { id: "compute", brick: "compute", slot: { zone: "servers" }, badges: ["hardening"] },
+  { id: "idp", brick: "idp", slot: { zone: "servers" }, badges: ["mfa"] },
+  { id: "dmz", label: { fr: "Services exposés" }, slot: { zone: "dmz" }, w: 128, kind: "host" },
+  { id: "bastion", brick: "bastion", slot: { zone: "admin" }, w: 120 },
+  { id: "backup", brick: "backup", slot: { zone: "data" }, badges: ["encryption", "dlp"] },
+  { id: "logs", brick: "logs", slot: { side: true }, w: 120 },
+  { id: "siem", brick: "siem", slot: { side: true }, w: 120 },
+  { id: "soc", brick: "soc", slot: { side: true }, w: 120 },
+  { id: "drsite", brick: "drsite", slot: { side: true }, w: 120, badges: ["pra"] },
 ];
 
-export type ZoneId = "users" | "servers" | "dmz" | "admin" | "data";
-export interface ZoneDef { id: ZoneId; name: Txt; x: number; y: number; w: number; h: number }
+export interface ZoneDef {
+  id: ZoneId;
+  name: Txt;
+  /** Rangée de zones (0 : utilisateurs, serveurs, DMZ ; 1 : administration, sauvegardes). */
+  row: 0 | 1;
+  x: number;
+  w: number;
+}
 
-/** Zones du réseau segmenté. Non segmenté : toutes se confondent avec FLAT_ZONE. */
+/** Zones du réseau segmenté. Non segmenté : elles se fondent en un seul réseau à plat. */
 export const ZONES: readonly ZoneDef[] = [
-  { id: "users", name: { fr: "Utilisateurs" }, x: 70, y: 318, w: 300, h: 190 },
-  { id: "servers", name: { fr: "Serveurs" }, x: 410, y: 318, w: 300, h: 190 },
-  { id: "dmz", name: { fr: "DMZ" }, x: 735, y: 318, w: 160, h: 112 },
-  { id: "admin", name: { fr: "Administration" }, x: 410, y: 528, w: 148, h: 84 },
-  { id: "data", name: { fr: "Sauvegardes" }, x: 590, y: 528, w: 200, h: 84 },
+  { id: "users", name: { fr: "Utilisateurs" }, row: 0, x: 70, w: 300 },
+  { id: "servers", name: { fr: "Serveurs" }, row: 0, x: 410, w: 300 },
+  { id: "dmz", name: { fr: "DMZ" }, row: 0, x: 735, w: 160 },
+  { id: "admin", name: { fr: "Administration" }, row: 1, x: 410, w: 148 },
+  { id: "data", name: { fr: "Sauvegardes" }, row: 1, x: 590, w: 200 },
 ];
-export const FLAT_ZONE = { name: { fr: "Réseau interne, non cloisonné" } as Txt, x: 70, y: 318, w: 825, h: 294 };
-export const SUPERVISION_ZONE = { name: { fr: "Supervision et reprise" } as Txt, x: 975, y: 238, w: 150, h: 388 };
+export const FLAT_ZONE_NAME: Txt = { fr: "Réseau interne, non cloisonné" };
+export const SIDE_ZONE_NAME: Txt = { fr: "Supervision et reprise" };
+export const SIDE_W = 150;
 
 export interface FlowDef {
   id: string;
@@ -85,6 +102,7 @@ export const FLOWS: readonly FlowDef[] = [
   { id: "web", type: "flux", path: ["postes", "switch", "firewall", "webfilter", "wan", "internet"], label: { fr: "Navigation web" } },
   { id: "mail", type: "flux", path: ["internet", "wan", "mailsec", "firewall", "switch", "compute"], label: { fr: "Messagerie entrante" } },
   { id: "exposed", type: "flux", path: ["internet", "ddos", "waf", "dmz"], label: { fr: "Accès aux services exposés" } },
+  { id: "sites", type: "flux", path: ["branches", "wan", "firewall"], label: { fr: "Liaison entre les sites" } },
   { id: "remote", type: "flux", path: ["remoteUsers", "remote", "firewall", "switch", "compute"], requires: ["remote"], label: { fr: "Télétravail" } },
   { id: "wifi", type: "flux", path: ["wifi", "switch"], label: { fr: "Wi-Fi" } },
   { id: "auth-users", type: "authentification", path: ["postes", "idp"], label: { fr: "Connexion des utilisateurs" } },

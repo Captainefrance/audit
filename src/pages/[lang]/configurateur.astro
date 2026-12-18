@@ -60,6 +60,9 @@ const modes = [
         <div class="cfg-viewswitch" role="group" aria-label={T.paneLabel}>
           <button type="button" data-pane-btn="layers" aria-pressed="true">{T.paneLayers}</button>
           <button type="button" data-pane-btn="network" aria-pressed="false">{T.paneNetwork}</button>
+          <button type="button" class="cfg-fs" data-fullscreen aria-pressed="false" aria-label={T.fullscreen} title={T.fullscreen} hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path class="cfg-fs-in" d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" /><path class="cfg-fs-out" d="M8 3v5H3M12 3v5h5M8 17v-5H3M12 17v-5h5" /></svg>
+          </button>
         </div>
         <div class="cfg-hud" data-hud role="group" aria-label={T.hudLabel}></div>
       </div>

@@ -6,7 +6,8 @@
  * fois (aperçu → couche → brique). Calculs : src/lib/configurateur/model.ts.
  */
 import { onPageLoad, reducedMotion } from "../../lib/page-lifecycle";
-import { createTopology } from "./topology";
+import { createTopology, type Tip } from "./topology";
+import { NODES } from "../../data/configurateur/topology";
 import { BRICKS, BRICK_BY_ID, CATEGORIES, CATEGORY_BY_ID, bricksOf } from "../../data/configurateur/bricks";
 import { GRADES, NIS2, PRESETS, SECTORS } from "../../data/configurateur/presets";
 import { fill, ui, type UiDict } from "../../lib/configurateur/i18n";
@@ -25,7 +26,8 @@ import {
   type Issue,
 } from "../../lib/configurateur/model";
 import { SCENARIOS, type Scenario } from "../../data/configurateur/attacks";
-import { evaluate, type Run, type StepResult } from "../../lib/configurateur/attack";
+import { ATTACKERS, evaluate, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
+import { FNS, RECOVERY_PRA, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
 import type { AttackMark } from "./topology";
 import { tx, type BrickDef, type CategoryId, type Config, type Hosting, type Lang, type Level, type Range, type Redundancy } from "../../lib/configurateur/types";
 
@@ -62,6 +64,7 @@ const svgIcon = (d: string) => {
 const ICON_BACK = "M12 4 6 10l6 6";
 const ICON_NEXT = "m8 4 6 6-6 6";
 const ICON_WARN = "M10 3 18 17H2zM10 8v4M10 14.5v.5";
+const ICON_PIN = "M7 3h6l-1 5 3 3H5l3-3zM10 11v6";
 
 const clone = (c: Config): Config => structuredClone(c);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -100,7 +103,7 @@ type View =
   | { kind: "profile" }
   | { kind: "cat"; id: CategoryId }
   | { kind: "brick"; id: string }
-  | { kind: "how"; focus?: "score" | "cost" | "fte" }
+  | { kind: "how"; focus?: "protection" | "resistance" | "recovery" | "cost" }
   | { kind: "issues" }
   | { kind: "saved" }
   | { kind: "sim" }
@@ -130,10 +133,24 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
   // ---------------------------------------------------------------- dérivés
 
+  const KEY_ATTACKER = "cfg:attacker:v1";
+  let attacker: Attacker = ((a) => (ATTACKERS.includes(a as Attacker) ? (a as Attacker) : "opportunist"))(store.get<string>(KEY_ATTACKER));
+
+  type Derived = ReturnType<typeof derive>;
   let derived = derive(cfg);
-  function derive(c: Config) {
+  /** Tout ce que les indicateurs affichent. `light` : sans le point faible (aperçu au survol). */
+  function derive(c: Config, light = false) {
     const iss = computeIssues(c);
-    return { issues: iss, score: computeScore(c, iss), totals: computeTotals(c) };
+    const sc = computeScore(c, iss);
+    return {
+      issues: iss,
+      score: sc,
+      totals: computeTotals(c),
+      fns: functions(c, iss),
+      res: resistance(c, attacker, sc.target),
+      rec: recovery(c),
+      weak: light ? ({ fn: "protect", value: 100 } as Weakness) : weakness(c, iss),
+    };
   }
 
   const levelName = (b: BrickDef, l: Level) => (l === 0 ? T.levelAbsent : tx(b.levels[l - 1].name, lang));
@@ -186,12 +203,36 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     topology = createTopology(networkPane, {
       lang,
       signal,
+      motion,
       onBrick: (id) => mode === "configure" && go({ kind: "brick", id }),
       onCat: (id) => mode === "configure" && go({ kind: "cat", id: id as CategoryId }),
       levelLabel: (id) => levelName(BRICK_BY_ID.get(id)!, cfg.bricks[id].level),
+      tip: nodeTip,
+      sub: (id, c) => (id === "postes" ? fill(T.nodePostes, { n: nf(lang).format(c.users) }) : id === "branches" ? `× ${c.sites - 1}` : ""),
       warnLabel: T.prereqTitle,
-      legendLabel: T.flows,
+      legend: { title: T.legendTitle, flows: T.flows, nodes: T.legendNodes, levels: [T.levels[1], T.levels[2], T.levels[3]], redundant: T.red_ha, warn: T.prereqTitle, hidden: T.legendHidden },
     });
+  }
+
+  /** Infobulle d'un nœud de la vue réseau : l'essentiel sans ouvrir le panneau. */
+  function nodeTip(id: string, isBadge: boolean): Tip | null {
+    const brickId = isBadge ? id : NODES.find((n) => n.id === id)?.brick;
+    if (brickId) {
+      const b = BRICK_BY_ID.get(brickId)!;
+      const st = cfg.bricks[brickId];
+      const lines = [levelName(b, st.level) + (st.level && st.red === "ha" ? ` · ${T.red_ha}` : st.level && st.red === "multi" ? ` · ${T.red_multi}` : "")];
+      if (st.level) lines.push(fill(T.perYear, { v: `≈ ${money(lang, mid(brickCost(b, st, cfg).annual))}` }));
+      const iss = issuesOf(derived.issues, brickId)[0];
+      return { title: tx(b.name, lang), lines, warn: iss ? tx(iss.rule.why, lang) : undefined };
+    }
+    const lvl = (b: string) => `${tx(BRICK_BY_ID.get(b)!.short, lang)} ${T.levels[cfg.bricks[b].level].toLowerCase()}`;
+    switch (id) {
+      case "postes": return { title: fill(T.nodePostes, { n: nf(lang).format(cfg.users) }), lines: [["edr", "patch", "mdm"].map(lvl).join(" · ")] };
+      case "branches": return { title: fill(T.nodeBranches, { n: cfg.sites - 1 }), lines: [lvl("wan")] };
+      case "remoteUsers": return { title: T.nodeRemote, lines: [lvl("remote"), lvl("mfa")] };
+      case "dmz": return { title: T.nodeDmz, lines: [lvl("waf"), lvl("ddos")] };
+      default: return null;
+    }
   }
 
   // ---------------------------------------------------------------- vue couches / réseau
@@ -200,16 +241,80 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   let pane: "layers" | "network" = store.get<string>(KEY_PANE) === "network" ? "network" : "layers";
   const paneBtns = root.querySelectorAll<HTMLButtonElement>("[data-pane-btn]");
   function setPane(next: typeof pane, animate = true, persist = true) {
+    const before = animate && motion && next !== pane ? snapshot() : null;
     pane = next;
     if (persist) store.set(KEY_PANE, pane);
     paneBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.paneBtn === pane)));
-    canvas.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => {
-      const on = p.dataset.pane === pane;
-      p.hidden = !on;
-      if (on && animate && motion) p.animate([{ opacity: 0, transform: "scale(.985)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: "cubic-bezier(.2,.7,.3,1)" });
-    });
+    canvas.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== pane; });
     canvas.scrollTop = 0;
+    if (before) morph(before);
+    else if (animate && motion) canvas.querySelector<HTMLElement>(`[data-pane="${pane}"]`)!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
   }
+
+  const topologyBadge = (id: string) => !NODES.some((n) => n.brick === id);
+  /** Élément qui représente une brique dans la vue affichée (null si elle n'y est pas dessinée). */
+  const brickElIn = (id: string): Element | null => (pane === "layers" ? nodes.get(id) ?? null : topology.brickEl(id));
+  const rectOf = (e: Element) => (e.querySelector(":scope > .topo-box") ?? e).getBoundingClientRect();
+  function snapshot() {
+    const m = new Map<string, DOMRect>();
+    for (const b of BRICKS) {
+      const e = brickElIn(b.id);
+      if (!e) continue;
+      const r = rectOf(e);
+      if (r.width) m.set(b.id, r);
+    }
+    return m;
+  }
+  /**
+   * Bascule couches ↔ réseau : chaque brique glisse de sa place dans l'ancienne vue vers sa place
+   * dans la nouvelle ; le décor (zones, flux, cadres des couches) apparaît ensuite.
+   */
+  function morph(before: Map<string, DOMRect>) {
+    const target = canvas.querySelector<HTMLElement>(`[data-pane="${pane}"]`)!;
+    const ctm = pane === "network" ? topology.element.getScreenCTM() : null;
+    const k = ctm ? ctm.a : 1;
+    let i = 0;
+    for (const [id, from] of before) {
+      const e = brickElIn(id) as HTMLElement | SVGElement | null;
+      if (!e) continue;
+      const to = rectOf(e);
+      if (!to.width) continue;
+      const dx = (from.left + from.width / 2 - (to.left + to.width / 2)) / k;
+      const dy = (from.top + from.height / 2 - (to.top + to.height / 2)) / k;
+      // Les pastilles (EDR, MFA…) sortent de leur brique sans être étirées à sa taille.
+      const badge = e.classList.contains("topo-badge") || (pane === "layers" && !!topologyBadge(id));
+      const sx = badge ? 1 : Math.min(1.4, Math.max(0.6, from.width / to.width));
+      const sy = badge ? 1 : Math.min(1.4, Math.max(0.6, from.height / to.height));
+      e.animate([{ translate: `${dx}px ${dy}px`, scale: `${sx} ${sy}`, opacity: badge ? 0 : 1 }, { translate: "0 0", scale: "1 1", opacity: 1 }],
+        { duration: 560, delay: Math.min(i++, 20) * 8, easing: "cubic-bezier(.3,.7,.2,1)", fill: "backwards" });
+    }
+    const decor = pane === "network"
+      ? target.querySelectorAll(".topo-zones, .topo-flows, .topo-node:not([data-node-brick]), .topo-help")
+      : target.querySelectorAll(".cfg-layer-label, .cfg-internet, .cfg-rail-label");
+    decor.forEach((d) => d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, delay: 260, easing: "ease-out", fill: "backwards" }));
+    if (pane === "layers") {
+      target.querySelectorAll(".cfg-layer").forEach((l) => l.animate([{ borderColor: "transparent", backgroundColor: "transparent", boxShadow: "none" }, {}], { duration: 380, delay: 200, easing: "ease-out", fill: "backwards" }));
+    }
+  }
+  // Plein écran : schéma et panneau ensemble.
+  const fsBtn = q<HTMLButtonElement>("[data-fullscreen]");
+  const body = q(".cfg-body");
+  if (document.fullscreenEnabled) {
+    fsBtn.hidden = false;
+    fsBtn.addEventListener("click", () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void body.requestFullscreen().catch(() => {});
+    }, { signal });
+    document.addEventListener("fullscreenchange", () => {
+      const on = document.fullscreenElement === body;
+      fsBtn.setAttribute("aria-pressed", String(on));
+      const label = on ? T.fullscreenExit : T.fullscreen;
+      fsBtn.setAttribute("aria-label", label);
+      fsBtn.title = label;
+    }, { signal });
+    signal.addEventListener("abort", () => { if (document.fullscreenElement === body) void document.exitFullscreen(); });
+  }
+
   paneBtns.forEach((b) => b.addEventListener("click", () => setPane(b.dataset.paneBtn as typeof pane), { signal }));
 
   function hoverCat(id: CategoryId | null) {
@@ -260,109 +365,245 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
   // ---------------------------------------------------------------- indicateurs
 
-  const hudEls = {} as Record<"score" | "cost" | "fte", { v: HTMLElement; sub: HTMLElement; delta: HTMLElement }> & {
-    meterFill: HTMLElement; meterTarget: HTMLElement; issues: HTMLButtonElement; scoreBox: HTMLElement;
-  };
-  const shown = { score: 0, cost: 0, fte: 0 };
+  type Ind = "protection" | "resistance" | "recovery" | "cost";
+  const INDS: readonly Ind[] = ["protection", "resistance", "recovery", "cost"];
+  interface Tile { box: HTMLElement; v: HTMLElement; delta: HTMLElement; sub: HTMLElement; ref: HTMLElement; viz: HTMLElement }
+  const tiles = {} as Record<Ind, Tile>;
+  let weakBtn!: HTMLButtonElement;
+  let issuesBtn!: HTMLButtonElement;
+  let refChip!: HTMLElement;
+  let pinBtn!: HTMLButtonElement;
+  const gauge = { fill: el("i", { class: "cfg-gauge-fill" }), target: el("i", { class: "cfg-gauge-target" }) };
+  const resDots = el("span", { class: "cfg-res-dots", "aria-hidden": "true" });
+  const recBar = { range: el("i", { class: "cfg-rec-range" }), goal: el("i", { class: "cfg-rec-goal" }) };
+  const costBar = { tools: el("i", { class: "cfg-split-a" }), staff: el("i", { class: "cfg-split-b" }) };
+
+  /** Repères de taille sur la jauge de protection (59) : score des profils de référence. */
+  const MARKS = ["tpe", "pme", "eti", "group"].map((id) => {
+    const p = PRESETS.find((x) => x.id === id)!;
+    return { id, name: id === "group" ? T.markGroup : tx(p.name, lang), v: computeScore(configFromPreset(p)).global };
+  });
+
+  /** Échelle logarithmique du délai de reprise : de 2 h à 2 mois. */
+  const REC_MIN = 2 / 24;
+  const REC_MAX = 60;
+  const recPos = (d: number) => Math.min(1, Math.max(0, Math.log(Math.max(d, REC_MIN) / REC_MIN) / Math.log(REC_MAX / REC_MIN)));
 
   function buildHud() {
-    const metric = (key: "score" | "cost" | "fte", label: string, extra?: Node) => {
+    const tile = (key: Ind, label: string, viz: HTMLElement, unit?: string) => {
       const v = el("b");
-      const sub = el("span", { class: "cfg-metric-sub" });
       const delta = el("span", { class: "cfg-delta", "aria-hidden": "true" });
-      hudEls[key] = { v, sub, delta };
-      const btn = el("button", { type: "button", class: "cfg-metric", "data-metric": key },
-        el("span", { class: "cfg-metric-k", text: label }),
-        el("span", { class: "cfg-metric-v" }, v, delta),
-        extra ?? null,
+      const sub = el("span", { class: "cfg-ind-sub" });
+      const ref = el("span", { class: "cfg-ind-ref" });
+      const box = el("button", { type: "button", class: "cfg-ind", "data-ind": key },
+        el("span", { class: "cfg-ind-k", text: label }),
+        el("span", { class: "cfg-ind-v" }, v, unit ? el("span", { class: "cfg-ind-unit", text: unit }) : null, delta),
+        viz,
         sub,
+        ref,
       );
-      btn.addEventListener("click", () => go({ kind: "how", focus: key }), { signal });
-      return btn;
+      box.addEventListener("click", () => go({ kind: "how", focus: key }), { signal });
+      tiles[key] = { box, v, delta, sub, ref, viz };
+      return box;
     };
-    hudEls.meterFill = el("i", { class: "cfg-meter-fill" });
-    hudEls.meterTarget = el("i", { class: "cfg-meter-target" });
-    const meter = el("span", { class: "cfg-meter", "aria-hidden": "true" }, hudEls.meterFill, hudEls.meterTarget);
-    const scoreBtn = metric("score", T.score, meter);
-    hudEls.scoreBox = scoreBtn;
-    hudEls.issues = el("button", { type: "button", class: "cfg-issues-btn" }, svgIcon(ICON_WARN), el("span")) as HTMLButtonElement;
-    hudEls.issues.addEventListener("click", () => go({ kind: "issues" }), { signal });
-    hud.replaceChildren(scoreBtn, metric("cost", T.cost), metric("fte", T.fte), hudEls.issues);
+    const gaugeEl = el("span", { class: "cfg-gauge", "aria-hidden": "true" },
+      el("span", { class: "cfg-gauge-track" }, gauge.fill, gauge.target,
+        MARKS.map((m) => el("i", { class: "cfg-gauge-mark", style: `--v:${m.v / 100}` }))),
+      el("span", { class: "cfg-gauge-labels" }, MARKS.map((m) => el("span", { style: `--v:${m.v / 100}`, text: m.name }))),
+    );
+    const recEl = el("span", { class: "cfg-rec", "aria-hidden": "true" }, el("span", { class: "cfg-rec-track" }, recBar.range, recBar.goal));
+    const costEl = el("span", { class: "cfg-split", "aria-hidden": "true" }, costBar.tools, costBar.staff);
+
+    weakBtn = el("button", { type: "button", class: "cfg-weak" }) as HTMLButtonElement;
+    weakBtn.addEventListener("pointerenter", () => { const f = derived.weak.fix; if (f) preview(f.next, f.brick); }, { signal });
+    weakBtn.addEventListener("pointerleave", () => preview(null), { signal });
+    weakBtn.addEventListener("focus", () => { const f = derived.weak.fix; if (f) preview(f.next, f.brick); }, { signal });
+    weakBtn.addEventListener("blur", () => preview(null), { signal });
+    weakBtn.addEventListener("click", () => { const f = derived.weak.fix; preview(null); if (f) go({ kind: "brick", id: f.brick }); }, { signal });
+    issuesBtn = el("button", { type: "button", class: "cfg-issues-btn" }, svgIcon(ICON_WARN), el("span")) as HTMLButtonElement;
+    issuesBtn.addEventListener("click", () => go({ kind: "issues" }), { signal });
+    refChip = el("span", { class: "cfg-ref-chip" });
+    pinBtn = el("button", { type: "button", class: "cfg-pin" }, svgIcon(ICON_PIN), el("span")) as HTMLButtonElement;
+    pinBtn.addEventListener("click", togglePin, { signal });
+
+    hud.replaceChildren(
+      el("div", { class: "cfg-hud-tiles" },
+        tile("protection", T.indProtection, gaugeEl, "/100"),
+        tile("resistance", T.indResistance, resDots),
+        tile("recovery", T.indRecovery, recEl),
+        tile("cost", T.indCost, costEl, T.perYearUnit),
+      ),
+      el("div", { class: "cfg-hud-foot" }, weakBtn, el("span", { class: "cfg-hud-spacer" }), issuesBtn, refChip, pinBtn),
+    );
   }
 
+  // Référence épinglée (60) : les indicateurs affichent en permanence l'écart avec elle.
+  const KEY_REF = "cfg:ref:v1";
+  let ref: { name: string; cfg: Config; d: Derived } | null = (() => {
+    const r = store.get<{ name: string; cfg: Config }>(KEY_REF);
+    const c = r && normalize(r.cfg);
+    return c ? { name: r!.name, cfg: c, d: derive(c) } : null;
+  })();
+  function togglePin() {
+    if (ref) { ref = null; store.set(KEY_REF, null); say(T.refRemoved); }
+    else {
+      const m = matchingPreset(cfg);
+      const name = m ? tx(m.name, lang) : T.refCurrent;
+      ref = { name, cfg: clone(cfg), d: derived };
+      store.set(KEY_REF, { name, cfg });
+      say(fill(T.refPinned, { name }));
+      if (motion) hud.querySelectorAll(".cfg-ind-ref").forEach((e) => e.animate([{ opacity: 0, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "ease-out" }));
+    }
+    paintHud(derived);
+  }
+
+  const shown = { protection: 0, cost: 0 };
   const counters = new Map<string, number>();
   function countTo(key: keyof typeof shown, to: number, render: (v: number) => string) {
-    const target = hudEls[key].v;
+    const target = tiles[key].v;
     const from = shown[key];
     shown[key] = to;
     cancelAnimationFrame(counters.get(key) ?? 0);
     if (!motion || from === to) { target.textContent = render(to); return; }
     const t0 = performance.now();
-    const dur = 480;
     const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / dur);
-      const e = 1 - Math.pow(1 - p, 3);
-      target.textContent = render(from + (to - from) * e);
+      const p = Math.min(1, (now - t0) / 480);
+      target.textContent = render(from + (to - from) * (1 - Math.pow(1 - p, 3)));
       if (p < 1) counters.set(key, requestAnimationFrame(step));
     };
     counters.set(key, requestAnimationFrame(step));
   }
 
-  function paintHud(d = derived, opts: { animate?: boolean; previewOf?: typeof derived } = {}) {
-    const p = opts.previewOf;
-    const sc = p ?? d;
-    // Valeurs principales : toujours la configuration réelle ; l'aperçu n'affiche que l'écart.
-    if (!p) {
-      const prev = { ...shown };
-      countTo("score", d.score.global, (v) => String(Math.round(v)));
-      countTo("cost", mid(d.totals.annual), (v) => fill(T.costApprox, { v: money(lang, v) }));
-      countTo("fte", d.totals.fte, (v) => fill(T.fteValue, { v: fteFmt(lang, v) }));
-      hudEls.score.sub.textContent = fill(T.target, { v: d.score.target });
-      hudEls.cost.sub.textContent = fill(T.perYear, { v: moneyRange(lang, d.totals.annual) });
-      hudEls.fte.sub.textContent = `${money(lang, d.totals.fte * cfg.assumptions.fteCost)}/an`;
-      hudEls.meterFill.style.setProperty("--v", String(d.score.global / 100));
-      hudEls.meterTarget.style.setProperty("--v", String(d.score.target / 100));
-      hudEls.scoreBox.dataset.below = d.score.global < d.score.target ? "true" : "false";
-      if (opts.animate) {
-        floatDelta("score", d.score.global - prev.score, (v) => `${v > 0 ? "+" : ""}${v}`, true);
-        floatDelta("cost", mid(d.totals.annual) - prev.cost, (v) => `${v > 0 ? "+" : "−"}${money(lang, Math.abs(v))}`, false, 500);
-        floatDelta("fte", d.totals.fte - prev.fte, (v) => `${v > 0 ? "+" : "−"}${fteFmt(lang, Math.abs(v))}`, false, 0.05);
-      } else clearDeltas();
-    } else {
-      showDelta("score", sc.score.global - derived.score.global, (v) => `${v > 0 ? "+" : ""}${v}`, true);
-      showDelta("cost", mid(sc.totals.annual) - mid(derived.totals.annual), (v) => `${v > 0 ? "+" : "−"}${money(lang, Math.abs(v))}`, false, 500);
-      showDelta("fte", sc.totals.fte - derived.totals.fte, (v) => `${v > 0 ? "+" : "−"}${fteFmt(lang, Math.abs(v))}`, false, 0.05);
-    }
-    const n = sc.issues.length;
-    hudEls.issues.hidden = n === 0;
-    hudEls.issues.querySelector("span")!.textContent = String(n);
-    hudEls.issues.setAttribute("aria-label", fill(T.issues, { n }));
+  /** Coût par utilisateur, arrondi à 10 € (« 1 590 € »). */
+  const perUser = (annual: number) => {
+    const v = annual / Math.max(1, cfg.users);
+    return v >= 10000 ? money(lang, v) : `${nf(lang).format(Math.round(v / 10) * 10)} €`;
+  };
+  const midDays = (d: Derived) => (d.rec.days[0] + d.rec.days[1]) / 2;
+  const signed = (v: number, f: (a: number) => string) => `${v > 0 ? "+" : "−"}${f(Math.abs(v))}`;
+  /** Écart entre deux états pour chaque indicateur : texte et sens (meilleur, moins bon, neutre). */
+  function gap(a: Derived, b: Derived): Record<Ind, { text: string; dir: "up" | "down" | "cost" } | null> {
+    const dp = b.score.global - a.score.global;
+    const dr = b.res.stopped - a.res.stopped;
+    const dd = midDays(b) - midDays(a);
+    const dc = mid(b.totals.annual) - mid(a.totals.annual);
+    return {
+      protection: dp ? { text: signed(dp, String), dir: dp > 0 ? "up" : "down" } : null,
+      resistance: dr ? { text: signed(dr, String), dir: dr > 0 ? "up" : "down" } : null,
+      recovery: Math.abs(dd) > 0.01 ? { text: `→ ${formatDays(b.rec.days, lang)}`, dir: dd < 0 ? "up" : "down" } : null,
+      cost: Math.abs(dc) >= 500 ? { text: signed(dc, (v) => money(lang, v)), dir: "cost" } : null,
+    };
   }
 
-  function clearDeltas() {
-    for (const k of ["score", "cost", "fte"] as const) {
-      const d = hudEls[k].delta;
-      d.textContent = "";
-      d.className = "cfg-delta";
+  function paintHud(d = derived, opts: { animate?: boolean; previewOf?: Derived } = {}) {
+    const p = opts.previewOf;
+    if (p) {
+      // Aperçu : les valeurs restent celles de la configuration réelle, l'écart s'affiche à côté.
+      const g = gap(d, p);
+      for (const k of INDS) setDelta(k, g[k], "is-static");
+      paintIssues(p);
+      return;
     }
+    const prev = prevDerived;
+    prevDerived = d;
+    const sc = d.score;
+
+    // Protection
+    countTo("protection", sc.global, (v) => String(Math.round(v)));
+    gauge.fill.style.setProperty("--v", String(sc.global / 100));
+    gauge.target.style.setProperty("--v", String(sc.target / 100));
+    const pOk = sc.global >= sc.target;
+    state("protection", pOk, pOk ? fill(T.indTargetMet, { v: sc.target }) : fill(T.indTargetGap, { v: sc.target, d: sc.target - sc.global }));
+    tiles.protection.box.setAttribute("aria-label", `${T.indProtection} ${sc.global}/100. ${tiles.protection.sub.textContent}`);
+
+    // Résistance
+    const r = d.res;
+    tiles.resistance.v.textContent = `${r.stopped}/${r.total}`;
+    resDots.replaceChildren(...r.runs.map((x) => el("i", { "data-o": x.run.outcome })));
+    const rOk = r.stopped >= r.goal;
+    state("resistance", rOk, `${rOk ? "✓ " : ""}${fill(T.indResGoal, { g: r.goal, a: T[`attacker_${attacker}`] })}`);
+    tiles.resistance.box.setAttribute("aria-label", `${T.indResistance} : ${fill(T.indResValue, { n: r.stopped, t: r.total })}. ${tiles.resistance.sub.textContent}`);
+
+    // Reprise
+    tiles.recovery.v.textContent = formatDays(d.rec.days, lang);
+    recBar.range.style.setProperty("--a", String(recPos(d.rec.days[0])));
+    recBar.range.style.setProperty("--b", String(recPos(d.rec.days[1])));
+    recBar.goal.style.setProperty("--v", String(recPos(d.rec.goal)));
+    state("recovery", d.rec.ok, `${d.rec.ok ? "✓ " : ""}${fill(T.indRecGoal, { v: formatDays([d.rec.goal, d.rec.goal], lang).replace("≈ ", "") })}`);
+    tiles.recovery.box.setAttribute("aria-label", `${T.indRecovery} : ${tiles.recovery.v.textContent}. ${tiles.recovery.sub.textContent}`);
+
+    // Coût
+    const annual = mid(d.totals.annual);
+    countTo("cost", annual, (v) => `≈ ${money(lang, v)}`);
+    const staff = d.totals.fte * cfg.assumptions.fteCost;
+    const tools = Math.max(0, annual - staff);
+    costBar.tools.style.flexGrow = String(tools || 0.0001);
+    costBar.staff.style.flexGrow = String(staff || 0.0001);
+    costBar.tools.title = `${T.tools} ${money(lang, tools)}`;
+    costBar.staff.title = `${T.staff} ${money(lang, staff)}`;
+    tiles.cost.sub.textContent = fill(T.indCostSub, { u: perUser(annual), f: fteFmt(lang, d.totals.fte) });
+    tiles.cost.box.dataset.state = "neutral";
+    tiles.cost.box.setAttribute("aria-label", `${T.indCost} : ${money(lang, annual)} ${T.perYearUnit}. ${tiles.cost.sub.textContent}`);
+
+    // Écarts : flottants après un changement, permanents face à la référence.
+    const g = prev && opts.animate ? gap(prev, d) : null;
+    for (const k of INDS) setDelta(k, g?.[k] ?? null, "is-float");
+    const rg = ref ? gap(ref.d, d) : null;
+    for (const k of INDS) {
+      const e = tiles[k].ref;
+      const x = rg?.[k];
+      e.hidden = !ref;
+      e.textContent = ref ? (x ? `${T.refShort} ${x.text}` : `${T.refShort} =`) : "";
+      e.dataset.dir = x?.dir ?? "";
+    }
+    refChip.hidden = !ref;
+    refChip.textContent = ref ? fill(T.refChip, { name: ref.name }) : "";
+    pinBtn.setAttribute("aria-pressed", String(!!ref));
+    const pinLabel = ref ? T.refUnpin : T.refPin;
+    pinBtn.setAttribute("aria-label", pinLabel);
+    pinBtn.title = pinLabel;
+    pinBtn.querySelector("span")!.textContent = ref ? "" : T.refPinShort;
+
+    // Point faible (58)
+    const w = d.weak;
+    const fnName = T[`fn_${w.fn}`];
+    if (!w.fix || w.value >= 85) {
+      weakBtn.replaceChildren(el("span", { class: "cfg-weak-k", text: T.weakNone }));
+      weakBtn.disabled = true;
+    } else {
+      weakBtn.disabled = false;
+      const b = BRICK_BY_ID.get(w.fix.brick)!;
+      weakBtn.replaceChildren(
+        el("span", { class: "cfg-weak-k", text: T.weakTitle }),
+        el("b", { text: `${fnName} ${w.value}/100` }),
+        el("span", { class: "cfg-weak-fix", text: fill(T.weakFix, { b: tx(b.short, lang), l: T.levels[w.fix.level], c: signed(w.fix.cost, (v) => money(lang, v)) }) }),
+        svgIcon(ICON_NEXT),
+      );
+    }
+    paintIssues(d);
   }
-  function deltaClass(v: number, higherIsBetter: boolean) {
-    if (v === 0) return "";
-    return higherIsBetter === v > 0 ? "is-up" : "is-down";
+  let prevDerived: Derived | null = null;
+
+  function paintIssues(d: Derived) {
+    const n = d.issues.length;
+    issuesBtn.hidden = n === 0;
+    issuesBtn.querySelector("span")!.textContent = String(n);
+    issuesBtn.setAttribute("aria-label", fill(T.issues, { n }));
+    issuesBtn.title = fill(T.issues, { n });
   }
-  function showDelta(k: "score" | "cost" | "fte", v: number, f: (v: number) => string, higherIsBetter: boolean, eps = 0) {
-    const d = hudEls[k].delta;
-    if (Math.abs(v) <= eps) { d.textContent = ""; d.className = "cfg-delta"; return; }
-    d.textContent = f(v);
-    d.className = `cfg-delta is-static ${higherIsBetter ? deltaClass(v, true) : "is-cost"}`;
+
+  function state(k: Ind, ok: boolean, text: string) {
+    tiles[k].box.dataset.state = ok ? "ok" : "below";
+    tiles[k].sub.textContent = text;
   }
-  function floatDelta(k: "score" | "cost" | "fte", v: number, f: (v: number) => string, higherIsBetter: boolean, eps = 0) {
-    const d = hudEls[k].delta;
-    d.className = "cfg-delta";
-    if (Math.abs(v) <= eps || !motion) { d.textContent = ""; return; }
-    d.textContent = f(v);
-    void d.offsetWidth; // relance l'animation
-    d.className = `cfg-delta is-float ${higherIsBetter ? deltaClass(v, true) : "is-cost"}`;
+
+  function setDelta(k: Ind, g: { text: string; dir: string } | null, kind: "is-static" | "is-float") {
+    const e = tiles[k].delta;
+    e.className = "cfg-delta";
+    if (!g || (kind === "is-float" && !motion)) { e.textContent = ""; return; }
+    e.textContent = g.text;
+    void e.offsetWidth; // relance l'animation
+    e.className = `cfg-delta ${kind} is-${g.dir}`;
   }
 
   // ---------------------------------------------------------------- historique
@@ -533,14 +774,12 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const bs = bricksOf(c.id);
       const on = bs.filter((b) => cfg.bricks[b.id].level > 0).length;
       const warn = derived.issues.some((i) => BRICK_BY_ID.get(i.rule.brick)!.category === c.id);
-      const v = derived.score.byCategory[c.id];
       const row = el("button", { type: "button", class: "cfg-row", "data-key": `cat:${c.id}`, onclick: () => go({ kind: "cat", id: c.id }) },
         el("span", { class: "cfg-row-main" },
           el("span", { class: "cfg-row-title" }, tx(c.name, lang), warn ? el("span", { class: "cfg-dot", title: T.prereqTitle }) : null),
           el("span", { class: "cfg-row-sub", text: fill(T.inPlace, { n: on, t: bs.length }) }),
         ),
-        meter(v),
-        el("span", { class: "cfg-row-num", text: String(v) }),
+        el("span", { class: "cfg-levelbar", "aria-hidden": "true" }, bs.map((b) => el("i", { "data-level": cfg.bricks[b.id].level }))),
         svgIcon(ICON_NEXT),
       );
       row.addEventListener("pointerenter", () => hoverCat(c.id), { signal });
@@ -649,7 +888,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   /** Aperçu au survol d'une option : schéma en fantôme, écarts dans les indicateurs. */
   function preview(next: Config | null, id?: string) {
     if (!next) { paintCanvas(cfg); paintHud(derived); return; }
-    const d = derive(next);
+    const d = derive(next, true);
     paintCanvas(next, d, id);
     paintHud(derived, { previewOf: d });
   }
@@ -694,7 +933,8 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
     const optionBlocks: Node[] = [];
     if (b.redundancy) {
-      const list = (["single", "ha", "multi"] as Redundancy[]).map((r) => ({ id: r, name: T[`red_${r}`] }));
+      // Doubler sur deux sites n'a de sens qu'avec au moins deux sites.
+      const list = (["single", "ha", "multi"] as Redundancy[]).filter((r) => r !== "multi" || cfg.sites > 1 || s.red === "multi").map((r) => ({ id: r, name: T[`red_${r}`] }));
       optionBlocks.push(field(T.redundancy, segmented(T.redundancy, "red", list, s.red ?? "single", (v) => commit(setBrick(id, { red: v }), { pulseIds: [id] }))));
     }
     if (b.hosting && b.hosting.length > 1) {
@@ -762,29 +1002,83 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     ];
   }
 
-  function viewHow(focus?: "score" | "cost" | "fte"): Kid[] {
-    const sc = derived.score;
-    const tot = derived.totals;
+  function viewHow(focus?: Ind): Kid[] {
+    const d = derived;
+    const sc = d.score;
+    const tot = d.totals;
+    const open = (k: Ind) => ((focus ?? "protection") === k ? true : undefined);
     const wsum = Object.values(sc.weights).reduce((a, b) => a + b, 0);
-    const scoreRows = CATEGORIES.map((c) =>
+    const bars = (rows: { label: string; v: number; text: string; title?: string }[], max = 100) =>
+      el("ul", { class: "cfg-bars" }, rows.map((r) => el("li", { title: r.title },
+        el("span", { class: "cfg-bars-k", text: r.label }),
+        el("span", { class: "cfg-bars-bar", style: `--v:${max ? r.v / max : 0}`, "aria-hidden": "true" }, el("i")),
+        el("span", { class: "cfg-bars-v", text: r.text }),
+      )));
+
+    // Protection
+    const parts = targetParts(cfg).filter((p) => p.value > 0);
+    const catRows = CATEGORIES.map((c) =>
       el("tr", {},
         el("th", { scope: "row", text: tx(c.name, lang) }),
         el("td", {}, meter(sc.byCategory[c.id])),
         el("td", { class: "num", text: String(sc.byCategory[c.id]) }),
         el("td", { class: "num cfg-muted", text: `${nf(lang).format((sc.weights[c.id] / wsum) * 100)} %` }),
-      ),
+      ));
+    const protection = el("details", { class: "cfg-details", open: open("protection"), "data-key": "how:protection" },
+      el("summary", { text: `${T.indProtection} · ${sc.global}/100` }),
+      el("p", { class: "cfg-help", text: T.howScoreText }),
+      el("p", { class: "cfg-sub", text: T.howFns }),
+      bars(FNS.map((f) => ({ label: T[`fn_${f}`], v: d.fns[f], text: String(d.fns[f]) }))),
+      el("p", { class: "cfg-help", text: T.howFnsText }),
+      el("p", { class: "cfg-sub", text: T.howByLayer }),
+      el("table", { class: "cfg-table" }, el("tbody", {}, catRows)),
+      el("p", { class: "cfg-help", text: T.howResilience }),
+      el("p", { class: "cfg-sub", text: `${T.howTarget} · ${sc.target}` }),
+      el("p", { class: "cfg-help", text: T.howTargetText }),
+      el("ul", { class: "cfg-parts" }, parts.map((p) => el("li", {}, el("span", { text: T[`target_${p.label}` as keyof UiDict] as string }), el("b", { text: `+${p.value}` })))),
     );
-    const parts = targetParts(cfg).filter((p) => p.value > 0);
+
+    // Résistance
+    const outcomeText = (run: Run) =>
+      run.outcome === "blocked" ? fill(T.simBlocked, { n: run.results.length })
+      : run.outcome === "contained" ? fill(T.simContained, { n: run.results.length })
+      : T.simCompromised;
+    const resistanceBox = el("details", { class: "cfg-details", open: open("resistance"), "data-key": "how:resistance" },
+      el("summary", { text: `${T.indResistance} · ${d.res.stopped}/${d.res.total}` }),
+      el("p", { class: "cfg-help", text: T.howResText }),
+      field(T.attacker, segmented(T.attacker, "attacker", ATTACKERS.map((a) => ({ id: a, name: cap(T[`attacker_${a}`]) })), attacker, setAttacker), T[`attackerHelp_${attacker}`]),
+      el("ul", { class: "cfg-res-list" }, d.res.runs.map(({ id, run }) => {
+        const sc0 = SCENARIOS.find((x) => x.id === id)!;
+        return el("li", { "data-o": run.outcome },
+          el("span", { class: "cfg-res-dot", "aria-hidden": "true" }),
+          el("span", { class: "cfg-row-main" },
+            el("span", { class: "cfg-row-title", text: tx(sc0.title, lang) }),
+            el("span", { class: "cfg-row-sub", text: outcomeText(run) }),
+          ),
+          el("button", { type: "button", class: "cfg-btn cfg-btn--ghost", "data-key": `play:${id}`, text: T.howResPlay, onclick: () => playScenario(id) }),
+        );
+      })),
+      el("p", { class: "cfg-help", text: fill(T.howResGoal, { g: d.res.goal, t: d.res.total }) }),
+    );
+
+    // Reprise
+    const traceText = (t: (typeof d.rec.trace)[number]) =>
+      t.key === "base" ? fill(T.recBase, { l: levelName(BRICK_BY_ID.get("backup")!, t.level), d: formatDays(t.days, lang) })
+      : t.key === "pra" ? fill(T.recPra, { l: levelName(BRICK_BY_ID.get("pra")!, t.level), k: nf(lang, 2).format(RECOVERY_PRA[t.level]), d: formatDays(t.days, lang) })
+      : fill(T.recDr, { l: levelName(BRICK_BY_ID.get("drsite")!, t.level), d: formatDays(t.days, lang) });
+    const recoveryBox = el("details", { class: "cfg-details", open: open("recovery"), "data-key": "how:recovery" },
+      el("summary", { text: `${T.indRecovery} · ${formatDays(d.rec.days, lang)}` }),
+      el("p", { class: "cfg-help", text: T.howRecText }),
+      el("ol", { class: "cfg-trace" }, d.rec.trace.map((t) => el("li", { text: traceText(t) }))),
+      el("p", { class: "cfg-help", text: fill(T.howRecGoal, { v: formatDays([d.rec.goal, d.rec.goal], lang).replace("≈ ", "") }) }),
+      cfg.bricks.drsite.level >= 2 && cfg.bricks.backup.level < 2 ? el("p", { class: "cfg-help", text: T.howRecDrNeedsBackup }) : null,
+    );
+
+    // Coût : barres triées (une barre par couche, lisible d'un coup d'œil).
     const costRows = CATEGORIES.map((c) => {
       const k = tot.byCategory[c.id];
-      return el("tr", {},
-        el("th", { scope: "row", text: tx(c.name, lang) }),
-        el("td", { class: "num", text: money(lang, mid(k.tools)) }),
-        el("td", { class: "num", text: money(lang, k.fte * cfg.assumptions.fteCost) }),
-        el("td", { class: "num", text: money(lang, mid(k.annual)) }),
-      );
-    });
-
+      return { label: tx(c.name, lang), v: mid(k.annual), text: money(lang, mid(k.annual)), title: `${T.tools} ${money(lang, mid(k.tools))} · ${T.staff} ${money(lang, k.fte * cfg.assumptions.fteCost)}` };
+    }).filter((r) => r.v > 0).sort((a, b) => b.v - a.v);
     const num = (key: "fteCost" | "amortYears", label: string, min: number, max: number, stepV: number) => {
       const input = el("input", { type: "number", class: "cfg-num cfg-num--wide", min, max, step: stepV, "data-key": `as:${key}`, "aria-label": label }) as HTMLInputElement;
       input.value = String(cfg.assumptions[key]);
@@ -797,44 +1091,47 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       }, { signal });
       return el("label", { class: "cfg-field cfg-field--inline" }, el("span", { class: "cfg-field-label", text: label }), input);
     };
+    const staff = tot.fte * cfg.assumptions.fteCost;
+    const costBox = el("details", { class: "cfg-details", open: open("cost"), "data-key": "how:cost" },
+      el("summary", { text: `${T.indCost} · ${fill(T.perYear, { v: moneyRange(lang, tot.annual) })}` }),
+      el("p", { class: "cfg-help", text: T.howCostText }),
+      bars(costRows, costRows[0]?.v ?? 0),
+      el("dl", { class: "cfg-dl" },
+        el("dt", { text: T.tools }), el("dd", { text: fill(T.perYear, { v: money(lang, mid(tot.tools)) }) }),
+        el("dt", { text: T.staff }), el("dd", { text: `${fill(T.fteValue, { v: fteFmt(lang, tot.fte) })} · ${fill(T.perYear, { v: money(lang, staff) })}` }),
+        el("dt", { text: T.perUser }), el("dd", { text: fill(T.perYear, { v: perUser(mid(tot.annual)) }) }),
+        el("dt", { class: "is-total", text: T.annual }), el("dd", { class: "is-total", text: fill(T.perYear, { v: moneyRange(lang, tot.annual) }) }),
+      ),
+      el("p", { class: "cfg-sub", text: T.assumptions }),
+      el("div", { class: "cfg-form" },
+        num("fteCost", T.fteCost, 20000, 300000, 1000),
+        num("amortYears", T.amortYears, 1, 10, 1),
+        same(cfg.assumptions, DEFAULT_ASSUMPTIONS) ? null : el("button", {
+          type: "button", class: "cfg-link", "data-key": "as:reset", text: T.resetAssumptions,
+          onclick: () => { const next = clone(cfg); next.assumptions = { ...DEFAULT_ASSUMPTIONS }; commit(next, { pulseIds: [] }); },
+        }),
+      ),
+    );
 
-    return [
-      header(T.howTitle),
-      el("details", { class: "cfg-details", open: focus !== "cost" && focus !== "fte" ? true : undefined },
-        el("summary", { text: `${T.howScore} · ${sc.global} / 100` }),
-        el("p", { class: "cfg-help", text: T.howScoreText }),
-        el("table", { class: "cfg-table" }, el("tbody", {}, scoreRows)),
-        el("p", { class: "cfg-help", text: T.howResilience }),
-        el("p", { class: "cfg-sub", text: `${T.howTarget} · ${sc.target}` }),
-        el("p", { class: "cfg-help", text: T.howTargetText }),
-        el("ul", { class: "cfg-parts" }, parts.map((p) => el("li", {}, el("span", { text: T[`target_${p.label}` as keyof UiDict] as string }), el("b", { text: `+${p.value}` })))),
-      ),
-      el("details", { class: "cfg-details", open: focus === "cost" || focus === "fte" ? true : undefined },
-        el("summary", { text: `${T.howCost} · ${fill(T.perYear, { v: moneyRange(lang, tot.annual) })}` }),
-        el("p", { class: "cfg-help", text: T.howCostText }),
-        el("table", { class: "cfg-table" },
-          el("thead", {}, el("tr", {}, el("th", {}), el("th", { class: "num", text: T.tools }), el("th", { class: "num", text: T.staff }), el("th", { class: "num", text: T.total }))),
-          el("tbody", {}, costRows),
-          el("tfoot", {}, el("tr", {},
-            el("th", { scope: "row", text: T.total }),
-            el("td", { class: "num", text: money(lang, mid(tot.tools)) }),
-            el("td", { class: "num", text: money(lang, tot.fte * cfg.assumptions.fteCost) }),
-            el("td", { class: "num", text: money(lang, mid(tot.annual)) }),
-          )),
-        ),
-      ),
-      el("details", { class: "cfg-details", open: focus === "fte" ? true : undefined },
-        el("summary", { text: T.assumptions }),
-        el("div", { class: "cfg-form" },
-          num("fteCost", T.fteCost, 20000, 300000, 1000),
-          num("amortYears", T.amortYears, 1, 10, 1),
-          same(cfg.assumptions, DEFAULT_ASSUMPTIONS) ? null : el("button", {
-            type: "button", class: "cfg-link", "data-key": "as:reset", text: T.resetAssumptions,
-            onclick: () => { const next = clone(cfg); next.assumptions = { ...DEFAULT_ASSUMPTIONS }; commit(next, { pulseIds: [] }); },
-          }),
-        ),
-      ),
-    ];
+    return [header(T.howTitle), protection, resistanceBox, recoveryBox, costBox];
+  }
+  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+  function setAttacker(a: Attacker) {
+    if (a === attacker) return;
+    attacker = a;
+    store.set(KEY_ATTACKER, a);
+    derived = derive(cfg);
+    if (ref) ref.d = derive(ref.cfg);
+    paintHud(derived, { animate: true });
+    renderPanel("none");
+  }
+
+  /** Lance un scénario dans le mode Simuler (depuis le détail de la résistance). */
+  function playScenario(id: string) {
+    setMode("simulate");
+    go({ kind: "run", id });
+    startRun(id);
   }
 
   function viewSaved(): Kid[] {
@@ -910,7 +1207,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   function startRun(id: string) {
     const sc = SCENARIOS.find((x) => x.id === id)!;
     stopRun();
-    runState = { sc, run: evaluate(cfg, sc), shown: 0, playing: true, timer: 0 };
+    runState = { sc, run: evaluate(cfg, sc, attacker), shown: 0, playing: true, timer: 0 };
     topology.attack({ trail: [], marks: {} });
     schedule(motion ? 450 : 0);
   }
