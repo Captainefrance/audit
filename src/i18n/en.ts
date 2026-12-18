@@ -9,6 +9,7 @@ export const en: Dict = {
   "nav.menu": "Menu",
   "nav.about": "About",
   "nav.labo": "SOC Lab",
+  "nav.configurator": "Configurator",
   "home.eyebrow": "Cybersecurity · IS architecture",
   "home.h1.before": "Security is built ",
   "home.h1.em": "layer by layer",

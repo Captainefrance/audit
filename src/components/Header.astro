@@ -12,6 +12,7 @@ const navItems = [
   { path: "/", label: t(lang, "nav.home") },
   { path: "/news", label: t(lang, "nav.news") },
   { path: "/architecture", label: t(lang, "nav.architecture") },
+  { path: "/configurateur", label: t(lang, "nav.configurator") },
   { path: "/labo", label: t(lang, "nav.labo") },
   { path: "/a-propos", label: t(lang, "nav.about") },
 ];
@@ -333,7 +334,7 @@ const isActive = (p: string) => (p === "/" ? current === "/" : current.startsWit
     gap: 12px;
   }
 
-  @media (max-width: 820px) {
+  @media (max-width: 960px) {
     .hdr-nav,
     .hdr-lang,
     .hdr-right > .hdr-cta {
@@ -350,7 +351,7 @@ const isActive = (p: string) => (p === "/" ? current === "/" : current.startsWit
     }
   }
   /* Sans JavaScript, pas de menu plein écran : les liens défilent horizontalement. */
-  @media (max-width: 820px) and (scripting: none) {
+  @media (max-width: 960px) and (scripting: none) {
     .hdr-bar {
       flex-wrap: wrap;
       border-radius: 1.25rem;

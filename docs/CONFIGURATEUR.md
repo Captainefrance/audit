@@ -1,6 +1,8 @@
 # Configurateur d'infrastructure
 
-Page `/fr/configurateur/`. **En construction** : hors navigation, hors sitemap, `noindex`.
+Page `/fr/configurateur/`, dans le menu principal et le sitemap. Disponible en français ; `/en/configurateur/` affiche la version française avec un bandeau.
+
+Modes en ligne : **Configurer** et **Simuler**. Analyser et Comparer seront ajoutés à `modes` dans `src/pages/[lang]/configurateur.astro` quand ils seront prêts.
 
 ## Fichiers
 

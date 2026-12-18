@@ -10,14 +10,11 @@ const lang = Astro.params.lang as Lang;
 const T = ui(lang);
 const modes = [
   { id: "configure", label: T.modeConfigure, ready: true },
-  { id: "analyze", label: T.modeAnalyze, ready: false },
   { id: "simulate", label: T.modeSimulate, ready: true },
-  { id: "compare", label: T.modeCompare, ready: false },
 ];
 ---
 
-<!-- Page en construction (lot 1) : hors navigation, hors sitemap, non indexée. -->
-<BaseLayout title={T.title} description={T.lead} lang={lang} path="/configurateur/" translations={pageTranslations.configurateur} noindex>
+<BaseLayout title={T.title} description={T.lead} lang={lang} path="/configurateur/" translations={pageTranslations.configurateur}>
   <div class="cfg" data-cfg data-lang={lang}>
     <div class="cfg-top">
       <div class="cfg-heading">
