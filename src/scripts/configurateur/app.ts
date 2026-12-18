@@ -24,6 +24,9 @@ import {
   totals as computeTotals,
   type Issue,
 } from "../../lib/configurateur/model";
+import { SCENARIOS, type Scenario } from "../../data/configurateur/attacks";
+import { evaluate, type Run, type StepResult } from "../../lib/configurateur/attack";
+import type { AttackMark } from "./topology";
 import { tx, type BrickDef, type CategoryId, type Config, type Hosting, type Lang, type Level, type Range, type Redundancy } from "../../lib/configurateur/types";
 
 // ------------------------------------------------------------------ utilitaires DOM
@@ -99,7 +102,9 @@ type View =
   | { kind: "brick"; id: string }
   | { kind: "how"; focus?: "score" | "cost" | "fte" }
   | { kind: "issues" }
-  | { kind: "saved" };
+  | { kind: "saved" }
+  | { kind: "sim" }
+  | { kind: "run"; id: string };
 
 function mount(root: HTMLElement, signal: AbortSignal) {
   const lang = (root.dataset.lang as Lang) ?? "fr";
@@ -181,8 +186,8 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     topology = createTopology(networkPane, {
       lang,
       signal,
-      onBrick: (id) => go({ kind: "brick", id }),
-      onCat: (id) => go({ kind: "cat", id: id as CategoryId }),
+      onBrick: (id) => mode === "configure" && go({ kind: "brick", id }),
+      onCat: (id) => mode === "configure" && go({ kind: "cat", id: id as CategoryId }),
       levelLabel: (id) => levelName(BRICK_BY_ID.get(id)!, cfg.bricks[id].level),
       warnLabel: T.prereqTitle,
       legendLabel: T.flows,
@@ -194,9 +199,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   const KEY_PANE = "cfg:pane:v1";
   let pane: "layers" | "network" = store.get<string>(KEY_PANE) === "network" ? "network" : "layers";
   const paneBtns = root.querySelectorAll<HTMLButtonElement>("[data-pane-btn]");
-  function setPane(next: typeof pane, animate = true) {
+  function setPane(next: typeof pane, animate = true, persist = true) {
     pane = next;
-    store.set(KEY_PANE, pane);
+    if (persist) store.set(KEY_PANE, pane);
     paneBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.paneBtn === pane)));
     canvas.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => {
       const on = p.dataset.pane === pane;
@@ -442,6 +447,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     view = v;
     renderPanel("forward");
     paintCanvas(cfg);
+    syncRun();
   }
   function back() {
     const v = viewStack.pop();
@@ -450,16 +456,22 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     view = v;
     renderPanel("back", from);
     paintCanvas(cfg);
+    syncRun();
   }
   /** Retour à un parent logique (couche d'une brique, aperçu), sans dépendre de l'historique. */
   function up() {
-    const parent: View = view.kind === "brick" ? { kind: "cat", id: BRICK_BY_ID.get(view.id)!.category } : { kind: "home" };
+    const parent: View =
+      view.kind === "brick" ? { kind: "cat", id: BRICK_BY_ID.get(view.id)!.category }
+      : mode === "simulate" ? { kind: "sim" }
+      : { kind: "home" };
+    if (same(parent, view)) return;
     const from = view;
     if (viewStack.length && same(viewStack[viewStack.length - 1], parent)) viewStack.pop();
     else viewStack.length = 0;
     view = parent;
     renderPanel("back", from);
     paintCanvas(cfg);
+    syncRun();
   }
 
   function renderPanel(dir: "forward" | "back" | "none", from?: View) {
@@ -501,6 +513,8 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       case "how": return viewHow(view.focus);
       case "issues": return viewIssues();
       case "saved": return viewSaved();
+      case "sim": return viewSim();
+      case "run": return viewRun(view.id);
     }
   }
 
@@ -858,6 +872,212 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     ];
   }
 
+  // ---------------------------------------------------------------- mode Simuler
+
+  type Mode = "configure" | "simulate";
+  let mode: Mode = "configure";
+  let paneBeforeSim: typeof pane = pane;
+  const modeBtns = root.querySelectorAll<HTMLButtonElement>("[data-mode]");
+
+  function setMode(next: Mode) {
+    if (next === mode) return;
+    mode = next;
+    root.dataset.mode = mode;
+    modeBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === mode)));
+    viewStack.length = 0;
+    if (mode === "simulate") {
+      paneBeforeSim = pane;
+      setPane("network", true, false);
+      topology.setSim(true);
+      view = { kind: "sim" };
+    } else {
+      stopRun();
+      topology.setSim(false);
+      setPane(paneBeforeSim, true, false);
+      view = { kind: "home" };
+    }
+    renderPanel("forward");
+    paintCanvas(cfg);
+  }
+  modeBtns.forEach((b) => b.addEventListener("click", () => {
+    if (b.getAttribute("aria-disabled") === "true") return;
+    setMode(b.dataset.mode as Mode);
+  }, { signal }));
+
+  const STEP_MS = 1800;
+  let runState: { sc: Scenario; run: Run; shown: number; playing: boolean; timer: number } | null = null;
+
+  function startRun(id: string) {
+    const sc = SCENARIOS.find((x) => x.id === id)!;
+    stopRun();
+    runState = { sc, run: evaluate(cfg, sc), shown: 0, playing: true, timer: 0 };
+    topology.attack({ trail: [], marks: {} });
+    schedule(motion ? 450 : 0);
+  }
+  function stopRun() {
+    if (runState) clearTimeout(runState.timer);
+    runState = null;
+    topology.attack(null);
+  }
+  /** Quitter la vue d'une simulation l'arrête et efface l'attaque du schéma. */
+  function syncRun() {
+    if (view.kind !== "run" && runState) stopRun();
+  }
+  signal.addEventListener("abort", () => runState && clearTimeout(runState.timer));
+
+  function schedule(ms: number) {
+    if (!runState) return;
+    clearTimeout(runState.timer);
+    runState.timer = window.setTimeout(step, ms);
+  }
+  function step() {
+    const r = runState;
+    if (!r || r.shown >= r.run.results.length) return;
+    r.shown++;
+    paintAttack();
+    const done = r.shown >= r.run.results.length;
+    if (done) r.playing = false;
+    renderPanel("none");
+    // Suivre la progression : dernière étape, puis verdict.
+    panel.querySelector(done ? ".cfg-verdict" : "[data-new]")?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" });
+    if (done) say(verdictTitle(r));
+    else if (r.playing) schedule(STEP_MS);
+  }
+  function togglePlay() {
+    const r = runState;
+    if (!r) return;
+    if (r.shown >= r.run.results.length) return startRun(r.sc.id);
+    r.playing = !r.playing;
+    if (r.playing) schedule(250); else clearTimeout(r.timer);
+    renderPanel("none");
+  }
+  function nextStep() {
+    const r = runState;
+    if (!r) return;
+    r.playing = false;
+    clearTimeout(r.timer);
+    step();
+    renderPanel("none");
+  }
+
+  const MARK: Record<StepResult["status"], AttackMark> = { passed: "hit", detected: "detected", blocked: "blocked", contained: "contained" };
+  function paintAttack() {
+    const r = runState!;
+    const shown = r.run.results.slice(0, r.shown);
+    const trail: { from: string; to: string }[] = [];
+    const marks: Record<string, AttackMark> = {};
+    let at = "attacker";
+    for (const res of shown) {
+      if (res.step.at !== at) trail.push({ from: at, to: res.step.at });
+      at = res.step.at;
+      marks[at] = MARK[res.status];
+    }
+    topology.attack({ trail, marks, current: shown.length ? at : undefined }, motion);
+  }
+
+  function verdictTitle(r: NonNullable<typeof runState>): string {
+    const n = r.run.results.length;
+    if (r.run.outcome === "blocked") return fill(T.simBlocked, { n });
+    if (r.run.outcome === "contained") return fill(T.simContained, { n });
+    return T.simCompromised;
+  }
+
+  function viewSim(): Kid[] {
+    return [
+      header(T.simTitle, undefined, false),
+      el("p", { class: "cfg-lead", text: T.simLead }),
+      el("div", { class: "cfg-list" },
+        SCENARIOS.map((sc) => el("button", {
+          type: "button", class: "cfg-row cfg-row--tall", "data-key": `run:${sc.id}`,
+          onclick: () => { go({ kind: "run", id: sc.id }); startRun(sc.id); },
+        },
+          el("span", { class: "cfg-row-main" },
+            el("span", { class: "cfg-row-title", text: tx(sc.title, lang) }),
+            el("span", { class: "cfg-row-desc", text: tx(sc.summary, lang) }),
+            el("span", { class: "cfg-row-sub", text: fill(T.simSteps, { n: sc.steps.length }) }),
+          ),
+          svgIcon(ICON_NEXT),
+        )),
+      ),
+      el("p", { class: "cfg-help", text: T.simNote }),
+    ];
+  }
+
+  function viewRun(id: string): Kid[] {
+    const sc = SCENARIOS.find((x) => x.id === id)!;
+    const r = runState && runState.sc.id === id ? runState : null;
+    const shown = r ? r.run.results.slice(0, r.shown) : [];
+    const done = !!r && r.shown >= r.run.results.length;
+
+    const controls = el("div", { class: "cfg-sim-controls" },
+      el("button", { type: "button", class: "cfg-btn", "data-key": "sim:play", onclick: togglePlay,
+        text: done ? T.simReplay : r?.playing ? T.simPause : T.simPlay }),
+      el("button", { type: "button", class: "cfg-btn cfg-btn--ghost", "data-key": "sim:next", onclick: nextStep,
+        disabled: !r || done ? true : undefined, text: T.simNext }),
+      !done && r ? el("span", { class: "cfg-sim-progress", text: fill(T.simProgress, { i: r.shown, n: sc.steps.length }) }) : null,
+    );
+
+    const items = shown.map((res, i) => {
+      const status = res.status;
+      const why = res.defense ? tx(res.defense.why, lang) : "";
+      const line =
+        status === "blocked" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusBlocked }), " ", why)
+        : status === "contained" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusContained }), " ",
+            fill(T.simContainedWhy, { d: (r!.run.detectedAt + 1), soc: T.levels[cfg.bricks.soc.level] }))
+        : status === "detected" ? el("p", { class: "cfg-tl-res is-warn" }, el("b", { text: T.simStatusDetected }), " ", why,
+            cfg.bricks.soc.level === 0 ? el("span", { class: "cfg-muted", text: ` ${T.simNoSoc}` }) : null)
+        : null;
+      return el("li", { class: "cfg-tl-item", "data-status": status, "data-new": i === shown.length - 1 ? "" : undefined },
+        el("span", { class: "cfg-tl-dot", "aria-hidden": "true" }),
+        el("div", {},
+          el("p", { class: "cfg-tl-title", text: `${i + 1}. ${tx(res.step.title, lang)}` }),
+          status === "blocked" || status === "contained" ? null : el("p", { class: "cfg-tl-text", text: tx(res.step.passed, lang) }),
+          line,
+        ),
+      );
+    });
+
+    return [
+      header(tx(sc.title, lang), T.simEyebrow),
+      el("p", { class: "cfg-help" }, `${T.simBasedOn} ${tx(sc.basedOn, lang)}.`),
+      controls,
+      items.length ? el("ol", { class: "cfg-tl" }, items) : null,
+      done ? verdict(r!) : null,
+    ];
+  }
+
+  function verdict(r: NonNullable<typeof runState>) {
+    const { run, sc } = r;
+    const fixes = run.fixes.map((f) => {
+      const next = clone(cfg);
+      for (const c of f.changes) next.bricks[c.brick] = { ...next.bricks[c.brick], level: c.min };
+      const dCost = mid(computeTotals(next).annual) - mid(derived.totals.annual);
+      const what = f.changes.map((c) => `${tx(BRICK_BY_ID.get(c.brick)!.short, lang)} → ${T.levels[c.min]}`).join(", ");
+      const btn = el("button", { type: "button", class: "cfg-fix", "data-key": `simfix:${f.step}:${what}`,
+        text: `${what} · ${dCost >= 0 ? "+" : "−"}${money(lang, Math.abs(dCost))}/an` });
+      btn.addEventListener("click", () => {
+        commit(next, { pulseIds: f.changes.map((c) => c.brick) });
+        startRun(sc.id);
+        renderPanel("none");
+      }, { signal });
+      return el("li", { class: "cfg-fix-item" },
+        el("p", { class: "cfg-help", text: `${T.simAtStep} ${f.step + 1} · ${tx(sc.steps[f.step].title, lang)}` }),
+        el("p", { text: tx(f.defense.why, lang) }),
+        btn,
+      );
+    });
+    return el("section", { class: "cfg-verdict", "data-outcome": run.outcome, "aria-live": "polite" },
+      el("h3", { text: verdictTitle(r) }),
+      run.outcome === "compromised" ? el("p", { text: tx(sc.impact, lang) }) : null,
+      run.outcome === "contained" ? el("p", { text: T.simContainedNote }) : null,
+      run.aftermath.length ? el("ul", { class: "cfg-aftermath" },
+        run.aftermath.map((a) => el("li", { "data-met": String(a.met) }, tx(a.defense.why, lang)))) : null,
+      fixes.length
+        ? el("div", { class: "cfg-fixes" }, el("p", { class: "cfg-sub", text: T.simFixes }), el("ul", {}, fixes))
+        : run.outcome === "blocked" && run.results.length === 1 ? el("p", { class: "cfg-help", text: T.simNothing }) : null,
+    );
+  }
+
   // ---------------------------------------------------------------- barre
 
   presetSel.replaceChildren(
@@ -879,7 +1099,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     } else if (mod && !typing && e.key.toLowerCase() === "y") {
       e.preventDefault();
       redo();
-    } else if (e.key === "Escape" && view.kind !== "home" && root.contains(t)) {
+    } else if (e.key === "Escape" && view.kind !== "home" && view.kind !== "sim" && root.contains(t)) {
       e.preventDefault();
       if (viewStack.length) back(); else up();
     }

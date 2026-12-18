@@ -42,6 +42,15 @@ export interface TopologyHooks {
   legendLabel: string;
 }
 
+export type AttackMark = "hit" | "detected" | "blocked" | "contained";
+export interface AttackState {
+  /** Segments parcourus par l'attaquant, dans l'ordre. */
+  trail: { from: string; to: string }[];
+  marks: Record<string, AttackMark>;
+  /** Nœud de l'étape en cours (mis en avant). */
+  current?: string;
+}
+
 export interface TopoPaint {
   cfg: Config;
   warned: Set<string>;
@@ -67,6 +76,8 @@ export function createTopology(host: HTMLElement, h: TopologyHooks) {
     defs.append(s("marker", { id: `topo-m-${t}`, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse", class: `topo-marker t-${t}` },
       s("path", { d: "M0 1 L9 5 L0 9 z" })));
   }
+  defs.append(s("marker", { id: "topo-m-atk", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse", class: "topo-marker topo-marker--atk" },
+    s("path", { d: "M0 1 L9 5 L0 9 z" })));
   svg.append(defs);
 
   // ------------------------------------------------------------ zones
@@ -106,6 +117,8 @@ export function createTopology(host: HTMLElement, h: TopologyHooks) {
     flowEls.set(f.id, p);
   }
   svg.append(gFlows);
+  const gAttack = s("g", { class: "topo-attack" });
+  svg.append(gAttack);
 
   // ------------------------------------------------------------ nœuds
   const gNodes = s("g", { class: "topo-nodes" });
@@ -132,6 +145,7 @@ export function createTopology(host: HTMLElement, h: TopologyHooks) {
       g.append(s("g", { class: "topo-warn", transform: `translate(${w / 2 - 2} ${-H / 2 + 2})` },
         s("circle", { r: 8 }), text("!", { x: 0, y: 4, "text-anchor": "middle" })));
     }
+    g.append(s("g", { class: "topo-mark", transform: `translate(${-w / 2 + 2} ${-H / 2 + 2})` }, s("circle", { r: 9 }), text("", { x: 0, y: 4, "text-anchor": "middle" })));
     // Pastilles des briques « portées » par ce nœud (EDR sur les postes, MFA sur l'annuaire…).
     if (n.badges) {
       let bx = -w / 2;
@@ -298,5 +312,45 @@ export function createTopology(host: HTMLElement, h: TopologyHooks) {
     svg.setAttribute("data-focus", p.focusCat ?? "");
   }
 
-  return { paint, element: svg };
+  // ------------------------------------------------------------ simulation d'attaque
+  const GLYPH: Record<AttackMark, string> = { hit: "✕", detected: "!", blocked: "✓", contained: "✓" };
+  let drawn: string[] = [];
+  function setSim(on: boolean) {
+    svg.toggleAttribute("data-sim", on);
+    if (!on) attack(null);
+  }
+  function attack(st: AttackState | null, animate = true) {
+    for (const [id, g] of nodeEls) {
+      const m = st?.marks[id];
+      if (m) g.setAttribute("data-atk", m); else g.removeAttribute("data-atk");
+      g.toggleAttribute("data-atk-current", !!st && st.current === id);
+      const t = g.querySelector(".topo-mark text");
+      if (t) t.textContent = m ? GLYPH[m] : "";
+    }
+    const keys = (st?.trail ?? []).map((t) => `${t.from}>${t.to}`);
+    // Rejouer depuis le début (trajet plus court que l'affiché) : on efface tout.
+    if (keys.length < drawn.length || keys.some((k, i) => i < drawn.length && drawn[i] !== k)) {
+      gAttack.replaceChildren();
+      drawn = [];
+    }
+    for (let i = drawn.length; i < keys.length; i++) {
+      const { from, to } = st!.trail[i];
+      const a = byId.get(from)!;
+      const b = byId.get(to)!;
+      const d = pathD([{ x: a.x, y: a.y }, { x: b.x, y: b.y, id: to } as { x: number; y: number }]);
+      const path = s("path", { class: "topo-atk", d, "marker-end": "url(#topo-m-atk)" }) as SVGPathElement;
+      gAttack.append(path);
+      if (animate) {
+        const len = path.getTotalLength();
+        path.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }], { duration: 650, easing: "cubic-bezier(.4,0,.2,1)" });
+        const dot = s("circle", { class: "topo-atk-dot", r: 5 }) as SVGCircleElement;
+        dot.style.setProperty("offset-path", `path("${d}")`);
+        gAttack.append(dot);
+        dot.animate([{ offsetDistance: "0%", opacity: 1 }, { offsetDistance: "100%", opacity: 1, offset: 0.92 }, { offsetDistance: "100%", opacity: 0 }], { duration: 700, easing: "cubic-bezier(.4,0,.2,1)" }).finished.then(() => dot.remove(), () => dot.remove());
+      }
+    }
+    drawn = keys;
+  }
+
+  return { paint, attack, setSim, element: svg };
 }

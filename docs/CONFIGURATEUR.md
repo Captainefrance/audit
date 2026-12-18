@@ -125,6 +125,39 @@ Au survol d'un nœud, ses flux ressortent. La légende permet de masquer un type
 
 Cette vue servira de support à la simulation d'attaque.
 
+## Mode Simuler
+
+L'onglet **Simuler** passe le schéma en vue réseau et masque les indicateurs. Les scénarios sont décrits dans `src/data/configurateur/attacks.ts`, et le moteur, une fonction pure, est dans `src/lib/configurateur/attack.ts`.
+
+Chaque étape se joue sur un nœud de la vue réseau et confronte l'attaque à la configuration :
+
+1. **Bloquée** : une défense de `blockers` est en place (toutes ses conditions). L'attaque s'arrête là.
+2. **Détectée** : une défense de `detectors` est en place. L'attaque continue, mais le SOC la contient au bout d'un délai qui dépend de son niveau :
+
+   | Niveau du SOC | Délai avant que l'attaque soit contenue |
+   |---|---|
+   | 24/7 | 1 étape |
+   | Externalisé, heures ouvrées | 2 étapes |
+   | Équipe informatique | 3 étapes |
+   | Absent | Jamais |
+
+3. **Franchie** dans les autres cas.
+
+La simulation est volontairement déterministe : on voit exactement quelle brique change l'issue.
+
+**Verdict.** Il est de trois types : bloquée, contenue, ou réussie. Une attaque réussie s'accompagne de son impact et de ce qui limite les dégâts (`aftermath`). Le verdict propose aussi « ce qui l'aurait arrêtée plus tôt » : pour les 3 premières étapes franchies, la défense manquante, avec son surcoût. Un clic l'applique (annulable) et relance la simulation.
+
+**Scénarios.** Trois pour l'instant : rançongiciel par e-mail piégé, session volée avec virement détourné (AiTM), faille sur un service exposé.
+
+| Profil | Rançongiciel | AiTM | Service exposé |
+|---|---|---|---|
+| TPE | réussie | réussie | réussie |
+| PME | contenue (étape 5) | réussie | réussie |
+| ETI | contenue (étape 4) | bloquée (étape 2) | bloquée (étape 1) |
+| Hôpital | contenue (étape 4) | bloquée (étape 2) | bloquée (étape 3) |
+| Collectivité | contenue (étape 5) | réussie | réussie |
+| Grand groupe | bloquée (étape 1) | bloquée (étape 1) | bloquée (étape 1) |
+
 ## Repères (profils par défaut)
 
 | Profil | Score | Cible | Coût annuel | ETP |

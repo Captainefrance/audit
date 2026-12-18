@@ -18,7 +18,9 @@ export interface TopoNode {
   x: number;
   y: number;
   w?: number;
-  kind?: "cloud" | "host";
+  kind?: "cloud" | "host" | "attacker";
+  /** Visible uniquement pendant une simulation. */
+  simOnly?: boolean;
   /** Briques affichées en pastilles sur ce nœud. */
   badges?: readonly string[];
   /** Zone d'appartenance quand le réseau est segmenté. */
@@ -27,6 +29,7 @@ export interface TopoNode {
 
 export const NODES: readonly TopoNode[] = [
   { id: "internet", label: { fr: "Internet" }, x: 500, y: 40, w: 150, kind: "cloud" },
+  { id: "attacker", label: { fr: "Attaquant" }, x: 830, y: 40, w: 120, kind: "attacker", simOnly: true },
   { id: "remoteUsers", label: { fr: "Télétravailleurs" }, x: 130, y: 40, kind: "host" },
   { id: "wan", brick: "wan", x: 500, y: 110 },
   { id: "mailsec", brick: "mailsec", x: 320, y: 110 },

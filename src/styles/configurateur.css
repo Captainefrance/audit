@@ -364,6 +364,73 @@
 .topo-key.t-supervision line { stroke: var(--diagram-link-supervision); stroke-dasharray: 9 3 2 3; }
 .topo-key.t-administration line { stroke: var(--diagram-link-administration); stroke-dasharray: 12 5; }
 
+/* ------------------------------------------------------------------ simulation (vue réseau) */
+.cfg[data-mode="simulate"] .cfg-hud,
+.cfg[data-mode="simulate"] .cfg-viewswitch { display: none; }
+.topo-node--attacker { display: none; }
+.topo[data-sim] .topo-node--attacker { display: inline; animation: cfg-fade-in 0.4s ease-out; }
+.topo-node--attacker { --n-bg: #fdecea; --n-line: var(--c-low); --n-ink: var(--c-low); cursor: default; }
+.topo-node--attacker .topo-box { stroke-width: 1.6; }
+/* Pendant une simulation, les flux ordinaires passent au second plan. */
+.topo[data-sim] .topo-flow:not(.is-off) { opacity: 0.16; animation-play-state: paused; }
+.topo[data-sim] .topo-node { cursor: default; }
+
+.topo-atk { fill: none; stroke: var(--c-low); stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 8 6; animation: topo-flow 0.9s linear infinite; filter: drop-shadow(0 0 3px rgb(180 35 24 / 0.35)); }
+.topo-marker--atk path { fill: var(--c-low); }
+.topo-atk-dot { fill: var(--c-low); stroke: #fff; stroke-width: 2; offset-rotate: 0deg; }
+
+.topo-mark { opacity: 0; transform-box: fill-box; transform-origin: center; pointer-events: none; }
+.topo-mark text { fill: #fff; font-size: 11px; font-weight: 700; }
+.topo-node[data-atk] .topo-mark { opacity: 1; animation: topo-mark-in 0.45s var(--ease); }
+@keyframes topo-mark-in { from { transform: scale(0.2); opacity: 0; } }
+.topo-node[data-atk="hit"] { --n-bg: #fdecea; --n-line: var(--c-low); --n-ink: var(--c-low); }
+.topo-node[data-atk="hit"] .topo-mark circle { fill: var(--c-low); }
+.topo-node[data-atk="detected"] { --n-bg: var(--c-warn-soft); --n-line: var(--c-warn); --n-ink: var(--c-warn); }
+.topo-node[data-atk="detected"] .topo-mark circle { fill: var(--c-warn); }
+.topo-node[data-atk="blocked"],
+.topo-node[data-atk="contained"] { --n-bg: #ecf8f0; --n-line: var(--c-good); --n-ink: var(--c-good); }
+.topo-node[data-atk="blocked"] .topo-mark circle,
+.topo-node[data-atk="contained"] .topo-mark circle { fill: var(--c-good); }
+.topo-node[data-atk] .topo-box { stroke-width: 2; }
+.topo-node[data-atk-current] .topo-box { animation: topo-atk-pulse 1.2s ease-in-out infinite; }
+@keyframes topo-atk-pulse { 50% { stroke-width: 4; } }
+
+/* Panneau de simulation */
+.cfg-row--tall { align-items: flex-start; padding-top: 13px; padding-bottom: 13px; }
+.cfg-row-desc { font-size: 0.82rem; color: var(--c-text); }
+.cfg-sim-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cfg-sim-controls .cfg-btn--ghost { height: 36px; }
+.cfg-sim-controls .cfg-btn--ghost:disabled { opacity: 0.45; cursor: default; }
+.cfg-sim-progress { font-size: 0.8rem; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.cfg-tl { display: grid; gap: 0; list-style: none; margin: 0; padding: 0; }
+.cfg-tl-item { position: relative; display: grid; grid-template-columns: 18px 1fr; gap: 10px; padding-bottom: 14px; }
+.cfg-tl-item::before { content: ""; position: absolute; left: 8px; top: 16px; bottom: 0; width: 2px; background: var(--c-line); }
+.cfg-tl-item:last-child::before { display: none; }
+.cfg-tl-item[data-new] { animation: cfg-tl-in 0.4s var(--ease); }
+@keyframes cfg-tl-in { from { opacity: 0; transform: translateY(6px); } }
+.cfg-tl-dot { width: 18px; height: 18px; border-radius: 50%; margin-top: 1px; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--c-line-2); background: var(--c-low); }
+.cfg-tl-item[data-status="detected"] .cfg-tl-dot { background: var(--c-warn); }
+.cfg-tl-item[data-status="blocked"] .cfg-tl-dot,
+.cfg-tl-item[data-status="contained"] .cfg-tl-dot { background: var(--c-good); }
+.cfg-tl-title { color: var(--c-ink); font-weight: 600; }
+.cfg-tl-text { font-size: 0.84rem; color: var(--c-text); margin-top: 2px; }
+.cfg-tl-res { font-size: 0.84rem; margin-top: 4px; padding: 6px 9px; border-radius: 8px; }
+.cfg-tl-res.is-good { background: #ecf8f0; color: #14532d; }
+.cfg-tl-res.is-warn { background: var(--c-warn-soft); color: #7c3d06; }
+.cfg-verdict { display: grid; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid var(--c-line); animation: cfg-tl-in 0.45s var(--ease); }
+.cfg-verdict h3 { font-size: 1.02rem; font-weight: 600; color: var(--c-ink); }
+.cfg-verdict[data-outcome="compromised"] { background: #fdf1f0; border-color: #f4c7c2; }
+.cfg-verdict[data-outcome="compromised"] h3 { color: var(--c-low); }
+.cfg-verdict[data-outcome="contained"] { background: var(--c-warn-soft); border-color: #f3dfb5; }
+.cfg-verdict[data-outcome="blocked"] { background: #ecf8f0; border-color: #bfe3cb; }
+.cfg-verdict[data-outcome="blocked"] h3 { color: var(--c-good); }
+.cfg-aftermath { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; font-size: 0.84rem; }
+.cfg-aftermath li::before { content: "✕ "; color: var(--c-low); font-weight: 700; }
+.cfg-aftermath li[data-met="true"]::before { content: "✓ "; color: var(--c-good); }
+.cfg-fixes ul { display: grid; gap: 8px; list-style: none; margin: 8px 0 0; padding: 0; }
+.cfg-fix-item { display: grid; gap: 4px; justify-items: start; padding: 10px; border-radius: 10px; background: #fff; border: 1px solid var(--c-line); }
+.cfg-fix-item p:not(.cfg-help) { font-size: 0.85rem; color: var(--c-text); }
+
 /* ------------------------------------------------------------------ indicateurs */
 .cfg-hud {
   position: absolute;
