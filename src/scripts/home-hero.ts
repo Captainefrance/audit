@@ -5,7 +5,10 @@
  */
 import { onPageLoad, reducedMotion } from "../lib/page-lifecycle";
 
-const C = { slate: "#4B5563", ringBase: "#D5DFEC", accent: "#1D4E89", mid: "#4F7FBF", soft: "#DCE8F5", red: "#D9412F", paper: "#FAFAFA" };
+const LIGHT = { slate: "#4B5563", ringBase: "#D5DFEC", accent: "#1D4E89", mid: "#4F7FBF", soft: "#DCE8F5", red: "#D9412F", paper: "#FAFAFA", core: "#FFFFFF" };
+const DARK = { slate: "#A4AEBC", ringBase: "#26364B", accent: "#8CB8EE", mid: "#5F92D2", soft: "#1A2A40", red: "#F2796D", paper: "#0C1016", core: "#141A22" };
+const palette = () => (document.documentElement.dataset.theme === "dark" ? DARK : LIGHT);
+let C = palette();
 const TAU = Math.PI * 2;
 const RING_K = [1, 0.82, 0.64, 0.46];
 const IMPACT_S = 1.3;
@@ -119,7 +122,7 @@ function rings(canvas: HTMLCanvasElement, countEl: HTMLElement | null, signal: A
       circle(g.cx + Math.cos(f.a) * r, g.cy + Math.sin(f.a) * r, 4 + k * 28); ctx.stroke();
     }
 
-    ctx.fillStyle = "#fff"; circle(g.cx, g.cy, g.core * pulse); ctx.fill();
+    ctx.fillStyle = C.core; circle(g.cx, g.cy, g.core * pulse); ctx.fill();
     ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillStyle = C.accent;
@@ -142,6 +145,10 @@ function rings(canvas: HTMLCanvasElement, countEl: HTMLElement | null, signal: A
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     draw();
   }
+
+  // Bascule jour/nuit : nouvelle palette, et redessin immédiat si l'animation est à l'arrêt.
+  document.addEventListener("themechange", () => { C = palette(); draw(); }, { signal });
+  C = palette();
 
   const ro = new ResizeObserver(resize);
   ro.observe(canvas);

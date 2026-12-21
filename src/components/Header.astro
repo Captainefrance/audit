@@ -1,5 +1,6 @@
 ---
 import LanguageSwitcher from "./LanguageSwitcher.astro";
+import ThemeToggle from "./ThemeToggle.astro";
 import { architectureLive } from "../lib/architecture";
 import { UI as DIR_UI } from "../data/annuaire/taxonomy";
 import { localePath, splitLocale, t, type Lang } from "../i18n";
@@ -55,9 +56,7 @@ const isActive = (p: string) => p === activePath;
 
     <div class="hdr-right">
       {paths && <div class="hdr-lang"><LanguageSwitcher lang={lang} paths={paths} /></div>}
-      <a href={localePath(lang, "/labo")} class="hdr-cta" aria-label={t(lang, "nav.play.label")}>
-        <i aria-hidden="true"></i>{t(lang, "nav.play")}
-      </a>
+      <ThemeToggle label={t(lang, "nav.theme")} />
       <button type="button" class="hdr-menu" data-menu aria-expanded="false" aria-controls="hdr-sheet" aria-label={t(lang, "nav.menu")}>
         <span></span>
       </button>
@@ -80,7 +79,6 @@ const isActive = (p: string) => p === activePath;
     </nav>
     <div class="hdr-sheet-foot">
       {paths && <LanguageSwitcher lang={lang} paths={paths} />}
-      <a href={localePath(lang, "/labo")} class="hdr-cta hdr-cta--sheet"><i aria-hidden="true"></i>{t(lang, "nav.play.label")}</a>
     </div>
   </div>
 </header>
@@ -124,8 +122,8 @@ const isActive = (p: string) => p === activePath;
   /* Au défilement : l'îlot se resserre et passe en verre dépoli. */
   .hdr[data-scrolled] .hdr-bar {
     max-width: 880px;
-    background: rgb(255 255 255 / 0.8);
-    border-color: rgb(229 231 235 / 0.9);
+    background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+    border-color: color-mix(in srgb, var(--color-slate-light) 90%, transparent);
     box-shadow: 0 10px 30px -18px rgb(10 10 10 / 0.35);
     -webkit-backdrop-filter: saturate(1.6) blur(14px);
     backdrop-filter: saturate(1.6) blur(14px);
@@ -153,6 +151,15 @@ const isActive = (p: string) => p === activePath;
   }
   .hdr-mark path {
     transition: transform 0.5s var(--ease);
+  }
+  :global(:root[data-theme="dark"]) .hdr-mark .s1,
+  :global(:root[data-theme="dark"]) .hdr-mark .s3 {
+    fill: var(--color-surface);
+    stroke: var(--color-line-accent);
+  }
+  :global(:root[data-theme="dark"]) .hdr-mark .s2 {
+    fill: var(--color-accent-soft);
+    stroke: var(--color-accent);
   }
   .hdr-logo:hover .s1,
   .hdr-logo:focus-visible .s1 {
@@ -213,7 +220,7 @@ const isActive = (p: string) => p === activePath;
     transition: transform 0.45s var(--ease), width 0.45s var(--ease), background-color 0.25s ease;
   }
   .hdr-links[data-hover] .hdr-ind {
-    background: #e8eef6;
+    background: color-mix(in srgb, var(--color-accent-soft) 65%, var(--color-surface));
   }
 
   .hdr-right {
@@ -221,34 +228,6 @@ const isActive = (p: string) => p === activePath;
     align-items: center;
     gap: 10px;
   }
-  .hdr-cta {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 8px 14px;
-    border-radius: 999px;
-    background: var(--color-ink);
-    color: var(--color-paper);
-    font-size: 13px;
-    font-weight: 500;
-    white-space: nowrap;
-    transition: background-color 0.2s ease;
-  }
-  .hdr-cta:hover {
-    background: var(--color-accent);
-  }
-  .hdr-cta:focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
-  }
-  .hdr-cta i {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #47cd89;
-    box-shadow: 0 0 0 3px rgb(71 205 137 / 0.25);
-  }
-
   .hdr-menu {
     display: none;
     place-items: center;
@@ -330,7 +309,7 @@ const isActive = (p: string) => p === activePath;
   }
   .hdr-sheet small {
     font: 500 12px "Geist Mono", ui-monospace, monospace;
-    color: #6b7280;
+    color: var(--color-muted);
   }
   .hdr-sheet-foot {
     display: flex;
@@ -342,8 +321,7 @@ const isActive = (p: string) => p === activePath;
 
   @media (max-width: 960px) {
     .hdr-nav,
-    .hdr-lang,
-    .hdr-right > .hdr-cta {
+    .hdr-lang {
       display: none;
     }
     .hdr-menu {
