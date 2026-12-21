@@ -217,6 +217,7 @@ export const SYNONYMS: Record<string, string[]> = {
 
 /** Textes d'interface de la page. */
 export const UI = {
+  nav: { fr: "Annuaire", en: "Directory" },
   title: { fr: "Annuaire des outils de sécurité", en: "Security tools directory" },
   eyebrow: { fr: "Outils · annuaire", en: "Tools · directory" },
   lead: {
