@@ -7,7 +7,9 @@
  * sur la droite entre ses voisins présents), ce qui permet d'animer leur tracé.
  */
 import { BRICK_BY_ID } from "../../data/configurateur/bricks";
-import { FLAT_ZONE_NAME, FLOWS, NODE, NODES, SIDE_ZONE_NAME, ZONES, type FlowDef, type TopoNode, type ZoneId } from "../../data/configurateur/topology";
+import { FLAT_ZONE_NAME, FLOWS, NODES, SIDE_ZONE_NAME, ZONES, type TopoNode, type ZoneId } from "../../data/configurateur/topology";
+import { ICONS, NODE_ICON } from "./icons";
+import { roundedD, routePath, routeSegment, type RouteCtx } from "../../lib/configurateur/route";
 import { linkTypeLabels, linkTypeOrder } from "../../data/architecture";
 import { layout, type Box, type Layout } from "../../lib/configurateur/layout";
 import { tx, type Config, type Lang } from "../../lib/configurateur/types";
@@ -32,8 +34,11 @@ const h = (tag: string, cls: string, txt?: string) => {
   return n;
 };
 
+const BADGE_LABEL_EN: Record<string, string> = {
+  patch: "Patch", hardening: "Hardened", encryption: "Encrypted", saasBackup: "Backup", pra: "DRP", cloudSec: "Posture", otMon: "Detection",
+};
 const BADGE_LABEL: Record<string, string> = {
-  edr: "EDR", patch: "MAJ", mdm: "MDM", nac: "NAC", hardening: "Durci", mfa: "MFA", encryption: "Chiffré", dlp: "DLP", pra: "PRA",
+  edr: "EDR", patch: "MAJ", mdm: "MDM", nac: "NAC", hardening: "Durci", mfa: "MFA", encryption: "Chiffré", dlp: "DLP", pra: "PRA", saas: "Tenant", saasBackup: "Sauv.", cloudSec: "Posture", otMon: "Détection",
 };
 /** Où mène un clic sur un nœud fixe. */
 const FIXED_TARGET: Record<string, { brick?: string; cat?: string }> = {
@@ -41,6 +46,9 @@ const FIXED_TARGET: Record<string, { brick?: string; cat?: string }> = {
   dmz: { brick: "waf" },
   remoteUsers: { brick: "remote" },
   branches: { brick: "wan" },
+  cloudApps: { brick: "saas" },
+  iaas: { brick: "cloudSec" },
+  plc: { brick: "otMon" },
 };
 
 export interface Tip { title: string; lines: string[]; warn?: string }
@@ -88,7 +96,7 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
   const flowEls = new Map<string, SVGPathElement>();
   const zoneEls = new Map<ZoneId, { rect: SVGElement; label: SVGElement }>();
   const cellEls = new Map<string, SVGElement>();
-  const catOf = (n: TopoNode) => (n.brick ? BRICK_BY_ID.get(n.brick)!.category : n.id === "postes" ? "endpoint" : n.id === "dmz" || n.id === "branches" ? "perimeter" : "");
+  const catOf = (n: TopoNode) => (n.brick ? BRICK_BY_ID.get(n.brick)!.category : n.id === "postes" ? "endpoint" : n.id === "dmz" || n.id === "branches" ? "perimeter" : n.id === "cloudApps" || n.id === "iaas" ? "cloud" : n.id === "plc" ? "ot" : "");
 
   const svg = s("svg", { class: "topo", role: "group", "aria-label": hk.legend.title }) as SVGSVGElement;
 
@@ -99,28 +107,39 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
   }
   defs.append(s("marker", { id: "topo-m-atk", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse", class: "topo-marker topo-marker--atk" },
     s("path", { d: "M0 1 L9 5 L0 9 z" })));
+  const shine = s("linearGradient", { id: "topo-shine", x1: 0, y1: 0, x2: 0, y2: 1 },
+    s("stop", { offset: 0, "stop-color": "#fff", "stop-opacity": 0.55 }),
+    s("stop", { offset: 0.55, "stop-color": "#fff", "stop-opacity": 0.08 }),
+    s("stop", { offset: 1, "stop-color": "#000", "stop-opacity": 0.08 }));
+  defs.append(shine);
   svg.append(defs);
 
   // ------------------------------------------------------------ zones
   const gZones = s("g", { class: "topo-zones" });
-  const sideRect = s("rect", { class: "topo-zone topo-zone--side", rx: 14 });
+  // Zone : cadre et bandeau de titre (tracé de structure fixe, donc animable).
+  const sideRect = s("rect", { class: "topo-zone topo-zone--side", rx: 10 });
+  const sideHead = s("path", { class: "topo-zone-h topo-zone-h--side" });
   const sideLabel = text(tx(SIDE_ZONE_NAME, lang), { class: "topo-zone-label topo-zone-label--side" });
-  const flatRect = s("rect", { class: "topo-zone topo-zone--flat", rx: 14 });
+  const flatRect = s("rect", { class: "topo-zone topo-zone--flat", rx: 10 });
+  const flatHead = s("path", { class: "topo-zone-h topo-zone-h--flat" });
   const flatLabel = text(tx(FLAT_ZONE_NAME, lang), { class: "topo-zone-label topo-zone-label--flat" });
-  gZones.append(sideRect, sideLabel, flatRect);
+  const zoneHeads = new Map<ZoneId, SVGElement>();
+  gZones.append(sideRect, sideHead, sideLabel, flatRect, flatHead);
   for (const z of ZONES) {
-    const rect = s("rect", { class: "topo-zone", "data-zone": z.id, rx: 14 });
+    const rect = s("rect", { class: "topo-zone", "data-zone": z.id, rx: 10 });
+    const head = s("path", { class: "topo-zone-h", "data-zone-h": z.id });
+    zoneHeads.set(z.id, head);
     const label = text(tx(z.name, lang), { class: "topo-zone-label", "data-zone-label": z.id });
     label.setAttribute("role", "button");
     label.addEventListener("click", () => hk.onBrick("segmentation"), { signal });
     label.addEventListener("keydown", (e) => (e as KeyboardEvent).key === "Enter" && hk.onBrick("segmentation"), { signal });
-    gZones.append(rect, label);
+    gZones.append(rect, head, label);
     zoneEls.set(z.id, { rect, label });
   }
   // Microsegmentation : une cellule autour de chaque nœud des zones.
   for (const n of NODES) {
     if (!("zone" in n.slot)) continue;
-    const c = s("rect", { class: "topo-cell", rx: 10 });
+    const c = s("rect", { class: "topo-cell", rx: 12 });
     gZones.append(c);
     cellEls.set(n.id, c);
   }
@@ -144,34 +163,33 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
   // ------------------------------------------------------------ nœuds
   const gNodes = s("g", { class: "topo-nodes" });
   for (const n of NODES) {
-    const w = n.w ?? NODE.w;
-    const H = NODE.h;
     const label = n.brick ? tx(BRICK_BY_ID.get(n.brick)!.short, lang) : tx(n.label!, lang);
-    const box = (cls: string) => s("rect", { class: cls, x: -w / 2, y: -H / 2, width: w, height: H, rx: n.kind === "cloud" ? H / 2 : 9 });
-    const g = s("g", { class: `topo-node${n.kind ? ` topo-node--${n.kind}` : ""}`, "data-node": n.id, "data-cat": catOf(n), "data-node-brick": n.brick },
-      box("topo-ghost topo-ghost--2"),
-      box("topo-ghost topo-ghost--1"),
-      box("topo-box"),
-      text(label, { class: "topo-label", x: -w / 2 + 11, y: n.brick ? -2 : 5 }),
-    );
+    const icon = ICONS[NODE_ICON[n.id]];
+    const foot = n.brick ? 46 : n.kind === "host" ? 52 : 40;
+    const g = s("g", { class: `topo-node${n.kind ? ` topo-node--${n.kind}` : ""}`, "data-node": n.id, "data-cat": catOf(n), "data-node-brick": n.brick });
+    // Cadre : zone cliquable, survol, sélection et issue de l'attaque.
+    g.append(s("rect", { class: "topo-frame", x: -60, y: -32, width: 120, height: 32 + foot + 8, rx: 12 }));
+    const ico = s("g", { class: "topo-ico", transform: "scale(0.92)" });
+    ico.innerHTML = `<g class="topo-ghost topo-ghost--2">${icon.b}</g><g class="topo-ghost topo-ghost--1">${icon.b}</g>${icon.b}<g class="ti-shine">${icon.b}</g>${icon.d}`;
+    g.append(ico, text(label, { class: "topo-label", x: 0, y: 37, "text-anchor": "middle" }));
     if (n.brick) {
-      const pips = s("g", { class: "topo-pips", transform: `translate(${-w / 2 + 11} 9)` });
-      for (let i = 0; i < 3; i++) pips.append(s("rect", { x: i * 15, y: 0, width: 12, height: 3, rx: 1.5 }));
+      const pips = s("g", { class: "topo-pips", transform: "translate(-17 42)" });
+      for (let i = 0; i < 3; i++) pips.append(s("rect", { x: i * 12, y: 0, width: 9, height: 3, rx: 1.5 }));
       g.append(pips);
-      g.append(s("g", { class: "topo-warn", transform: `translate(${w / 2 - 2} ${-H / 2 + 2})` },
+      g.append(s("g", { class: "topo-warn", transform: "translate(22 -22)" },
         s("circle", { r: 8 }), text("!", { x: 0, y: 4, "text-anchor": "middle" })));
     } else if (n.kind === "host") {
-      const sub = text("", { class: "topo-sub", x: -w / 2 + 11, y: 13 });
+      const sub = text("", { class: "topo-sub", x: 0, y: 50, "text-anchor": "middle" });
       g.append(sub);
       subEls.set(n.id, sub);
     }
-    g.append(s("g", { class: "topo-mark", transform: `translate(${-w / 2 + 2} ${-H / 2 + 2})` }, s("circle", { r: 9 }), text("", { x: 0, y: 4, "text-anchor": "middle" })));
+    g.append(s("g", { class: "topo-mark", transform: "translate(24 -24)" }, s("circle", { r: 9 }), text("", { x: 0, y: 4, "text-anchor": "middle" })));
     for (const b of n.badges ?? []) {
-      const lbl = BADGE_LABEL[b] ?? b;
+      const lbl = (lang === "en" ? BADGE_LABEL_EN[b] : undefined) ?? BADGE_LABEL[b] ?? b;
       const bw = lbl.length * 6.2 + 14;
       const badge = s("g", { class: "topo-badge", "data-badge": b, role: "button" },
-        s("rect", { width: bw, height: 16, rx: 8 }),
-        text(lbl, { x: bw / 2, y: 11.5, "text-anchor": "middle" }),
+        s("rect", { width: bw, height: 15, rx: 7.5 }),
+        text(lbl, { x: bw / 2, y: 11, "text-anchor": "middle" }),
       );
       badge.addEventListener("click", (e) => { e.stopPropagation(); hk.onBrick(b); }, { signal });
       badge.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") { e.stopPropagation(); hk.onBrick(b); } }, { signal });
@@ -208,7 +226,7 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
     tip.replaceChildren(h("p", "topo-tip-title", t.title), ...t.lines.map((l) => h("p", "topo-tip-line", l)), t.warn ? h("p", "topo-tip-warn", t.warn) : "");
     tip.hidden = false;
     const hr = host.getBoundingClientRect();
-    const r = (anchor.querySelector(".topo-box") ?? anchor).getBoundingClientRect();
+    const r = (anchor.querySelector(".topo-ico") ?? anchor).getBoundingClientRect();
     const tw = tip.offsetWidth;
     const th = tip.offsetHeight;
     let x = r.left - hr.left + r.width / 2 - tw / 2;
@@ -285,44 +303,17 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
 
   // ------------------------------------------------------------ géométrie
   const P = (id: string) => L!.pos[id];
-  const pointsOf = (f: FlowDef, present: Set<string>) => {
-    const pts = f.path.map((id) => ({ id, ...P(id), on: present.has(id) }));
-    for (let i = 1; i < pts.length - 1; i++) {
-      if (pts[i].on) continue;
-      let a = i - 1; while (a > 0 && !pts[a].on) a--;
-      let b = i + 1; while (b < pts.length - 1 && !pts[b].on) b++;
-      const t = (i - a) / (b - a);
-      pts[i] = { ...pts[i], x: pts[a].x + (pts[b].x - pts[a].x) * t, y: pts[a].y + (pts[b].y - pts[a].y) * t };
-    }
-    return pts;
-  };
   const r1 = (v: number) => Math.round(v * 10) / 10;
-  const edgePoint = (from: { x: number; y: number }, to: { x: number; y: number; id?: string }) => {
-    const n = to.id ? byId.get(to.id) : undefined;
-    const hw = ((n?.w ?? NODE.w) / 2) + 3;
-    const hh = NODE.h / 2 + 3;
-    const dx = from.x - to.x;
-    const dy = from.y - to.y;
-    if (!dx && !dy) return to;
-    if (Math.abs(dy) >= Math.abs(dx)) return { x: to.x, y: to.y + Math.sign(dy) * hh };
-    return { x: to.x + Math.sign(dx) * hw, y: to.y };
-  };
-  const pathD = (pts: { x: number; y: number; id?: string }[]) => {
-    const last = pts[pts.length - 1];
-    const end = edgePoint(pts[pts.length - 2], last);
-    let d = `M ${r1(pts[0].x)} ${r1(pts[0].y)}`;
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1];
-      const b = i === pts.length - 1 ? end : pts[i];
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const vertical = Math.abs(dy) >= Math.abs(dx);
-      const c1 = vertical ? { x: a.x, y: a.y + dy * 0.5 } : { x: a.x + dx * 0.5, y: a.y };
-      const c2 = vertical ? { x: b.x, y: b.y - dy * 0.5 } : { x: b.x - dx * 0.5, y: b.y };
-      d += ` C ${r1(c1.x)} ${r1(c1.y)} ${r1(c2.x)} ${r1(c2.y)} ${r1(b.x)} ${r1(b.y)}`;
-    }
-    return d;
-  };
+  const routeCtx = (l: Layout): RouteCtx => ({
+    pos: l.pos,
+    shown: new Set([...l.shown].filter((id) => !byId.get(id)!.simOnly || svg.hasAttribute("data-sim"))),
+    foot: (id) => l.foot[id],
+    side: new Set(NODES.filter((n) => "side" in n.slot).map((n) => n.id)),
+    trunk: l.trunk,
+  });
+  /** En-tête de zone : coins hauts arrondis, structure fixe. */
+  const headD = (b: Box) => `M ${b.x} ${b.y + 24} V ${b.y + 10} Q ${b.x} ${b.y} ${b.x + 10} ${b.y} H ${b.x + b.w - 10} Q ${b.x + b.w} ${b.y} ${b.x + b.w} ${b.y + 10} V ${b.y + 24} Z`;
+  const setD = (el: SVGElement, d: string) => { el.setAttribute("d", d); el.style.setProperty("d", `path("${d}")`); };
   const setBox = (el: SVGElement, b: Box) => {
     for (const [k, v] of [["x", b.x], ["y", b.y], ["width", b.w], ["height", b.h]] as const) {
       el.setAttribute(k, String(v));
@@ -388,14 +379,15 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
       if (n.brick) g.setAttribute("aria-label", `${tx(BRICK_BY_ID.get(n.brick)!.name, lang)} : ${hk.levelLabel(n.brick)}${p.warned.has(n.brick) ? `, ${hk.warnLabel}` : ""}`);
       else g.setAttribute("aria-label", [tx(n.label!, lang), sub?.textContent].filter(Boolean).join(", "));
     }
-    // Pastilles : seules les briques présentes, tassées à gauche.
+    // Pastilles : seules les briques présentes, empilées à droite de l'icône.
+    const stackH: Record<string, number> = {};
+    for (const [b, { node }] of badgeEls) if (cfg.bricks[b].level) stackH[node] = (stackH[node] ?? -3) + 18;
     const offset: Record<string, number> = {};
-    for (const [b, { g, w, node }] of badgeEls) {
+    for (const [b, { g, node }] of badgeEls) {
       const lvl = cfg.bricks[b].level;
-      const nw = byId.get(node)!.w ?? NODE.w;
-      const bx = offset[node] ?? -nw / 2;
-      move(g, bx, NODE.h / 2 + 5, lvl ? "" : " scale(0.6)");
-      if (lvl) offset[node] = bx + w + 4;
+      const by = offset[node] ?? -(stackH[node] ?? 15) / 2;
+      move(g, 28, by, lvl ? "" : " scale(0.6)");
+      if (lvl) offset[node] = by + 18;
       g.toggleAttribute("data-hidden", !lvl);
       if (lvl) g.setAttribute("tabindex", "0"); else g.removeAttribute("tabindex");
       g.setAttribute("data-level", String(lvl));
@@ -413,37 +405,40 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
       const b = L.zones[z.id];
       const geo = b ?? { x: z.x, y: L.flat.y, w: z.w, h: 40 };
       setBox(rect, seg >= 2 ? geo : L.flat);
+      setD(zoneHeads.get(z.id)!, headD(seg >= 2 ? geo : L.flat));
       rect.toggleAttribute("data-hidden", !b);
-      move(label, geo.x + 12, geo.y + 18);
+      zoneHeads.get(z.id)!.toggleAttribute("data-hidden", !b);
+      move(label, geo.x + 12, geo.y + 16.5);
       const live = seg >= 2 && !!b;
       label.toggleAttribute("data-on", live);
       label.setAttribute("aria-hidden", String(!live));
       if (live) label.setAttribute("tabindex", "0"); else label.removeAttribute("tabindex");
     }
     setBox(flatRect, L.flat);
-    move(flatLabel, L.flat.x + 14, L.flat.y + 20);
+    setD(flatHead, headD(L.flat));
+    move(flatLabel, L.flat.x + 12, L.flat.y + 16.5);
     for (const [id, c] of cellEls) {
-      const n = byId.get(id)!;
       const { x, y } = P(id);
-      const w = (n.w ?? NODE.w) + 16;
-      setBox(c, { x: x - w / 2, y: y - NODE.h / 2 - 8, w, h: NODE.h + 16 + (L.badges[id]?.length ? 22 : 0) });
+      const f = L.foot[id];
+      setBox(c, { x: x - f.left - 4, y: y - f.top - 6, w: f.left + f.right + 8, h: f.top + f.bottom + 10 });
       c.classList.toggle("is-on", seg >= 3 && shown.has(id));
     }
-    const side = L.side ?? { x: L.flat.x + L.flat.w + 80, y: L.flat.y - 80, w: 150, h: 60 };
+    const side = L.side ?? { x: L.flat.x + L.flat.w + 80, y: L.flat.y - 80, w: 190, h: 60 };
     setBox(sideRect, side);
+    setD(sideHead, headD(side));
     sideRect.toggleAttribute("data-hidden", !L.side);
+    sideHead.toggleAttribute("data-hidden", !L.side);
     sideLabel.toggleAttribute("data-hidden", !L.side);
-    move(sideLabel, side.x + 12, side.y + 18);
+    move(sideLabel, side.x + 12, side.y + 16.5);
 
+    const ctx = routeCtx(L);
     for (const f of FLOWS) {
       const el = flowEls.get(f.id)!;
       const ends = shown.has(f.path[0]) && shown.has(f.path[f.path.length - 1]);
       const req = (f.requires ?? []).every((id) => shown.has(id));
       const unl = (f.unless ?? []).every((id) => !shown.has(id));
       el.classList.toggle("is-off", !(ends && req && unl));
-      const d = pathD(pointsOf(f, shown));
-      el.setAttribute("d", d);
-      el.style.setProperty("d", `path("${d}")`);
+      setD(el, routePath(ctx, f.path).map((seg) => roundedD(seg)).join(" "));
     }
 
     svg.setAttribute("data-focus", p.focusCat ?? "");
@@ -481,7 +476,7 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
     }
     for (let i = drawn.length; i < keys.length; i++) {
       const { from, to, failed } = st!.trail[i];
-      const d = pathD([{ ...P(from) }, { ...P(to), id: to }]);
+      const d = roundedD(routeSegment(routeCtx(L!), from, to));
       const path = s("path", { class: `topo-atk${failed ? " is-failed" : ""}`, d, "marker-end": "url(#topo-m-atk)" }) as SVGPathElement;
       gAttack.append(path);
       if (animate && hk.motion) {
@@ -494,6 +489,36 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
       }
     }
     drawn = keys;
+    focusAttack(st, animate);
+  }
+
+  /** Petit écran : pendant l'attaque, le cadre suit l'étape en cours pour rester lisible. */
+  let atkFocused = false;
+  function focusAttack(st: AttackState | null, animate: boolean) {
+    const narrow = host.clientWidth > 0 && host.clientWidth < 700;
+    const last = st?.trail[st.trail.length - 1];
+    const ids = [st?.current, last?.from, last?.to].filter((x): x is string => !!x && !!L && L.shown.has(x));
+    if (!narrow || !ids.length) {
+      if (atkFocused && L) { atkFocused = false; setView(L.view, animate); }
+      return;
+    }
+    const pts = ids.map((id) => P(id));
+    let x0 = Math.min(...pts.map((p) => p.x)) - 100;
+    let x1 = Math.max(...pts.map((p) => p.x)) + 100;
+    let y0 = Math.min(...pts.map((p) => p.y)) - 60;
+    let y1 = Math.max(...pts.map((p) => p.y)) + 70;
+    const ratio = host.clientWidth / Math.max(1, host.clientHeight);
+    let w = Math.max(x1 - x0, 380);
+    let h = Math.max(y1 - y0, w / ratio);
+    w = Math.max(w, h * ratio);
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    x0 = cx - w / 2;
+    y0 = cy - h / 2;
+    x1 = x0 + w;
+    y1 = y0 + h;
+    atkFocused = true;
+    setView({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, animate);
   }
 
   return {

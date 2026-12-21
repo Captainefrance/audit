@@ -8,7 +8,7 @@
  *   d'autant plus vite que son niveau est élevé (voir lib/configurateur/attack.ts).
  * Déterministe à dessein : on voit exactement quelle brique change l'issue.
  */
-import type { Level, Txt } from "../../lib/configurateur/types";
+import type { Config, Level, Txt } from "../../lib/configurateur/types";
 
 export interface Defense {
   /** Toutes ces briques au niveau indiqué au minimum. */
@@ -39,7 +39,12 @@ export interface Scenario {
   impact: Txt;
   /** Ce qui limite les dégâts une fois l'attaque réussie. */
   aftermath?: readonly Defense[];
+  /** Scénario pertinent seulement pour ce profil (atelier industriel, cloud…). */
+  when?: (c: Config) => boolean;
 }
+
+/** Scénarios qui s'appliquent à cette configuration. */
+export const scenariosFor = (c: Config) => SCENARIOS.filter((s) => !s.when || s.when(c));
 
 const D = (why: string, ...all: [string, Level][]): Defense => ({ all: all.map(([brick, min]) => ({ brick, min })), why: { fr: why } });
 
@@ -55,6 +60,7 @@ export const SCENARIOS: readonly Scenario[] = [
         title: { fr: "E-mail piégé" },
         passed: { fr: "Une fausse facture avec pièce jointe arrive dans les boîtes de réception." },
         blockers: [D("La passerelle détecte la pièce jointe malveillante dans son bac à sable.", ["mailsec", 3])],
+        detectors: [D("Un destinataire formé reconnaît la fausse facture et la signale.", ["awareness", 2])],
         alt: {
           id: "drive-by", at: "webfilter",
           title: { fr: "Plan B : site piégé" },
@@ -108,6 +114,7 @@ export const SCENARIOS: readonly Scenario[] = [
       D("Sauvegardes intactes : restauration possible.", ["backup", 3]),
       D("Plan de reprise testé : l'ordre de redémarrage est connu.", ["pra", 2]),
       D("Site de secours : l'activité repart en quelques heures.", ["drsite", 2], ["backup", 3]),
+      D("Cellule de crise et équipe d'intervention prêtes : décisions prises dans l'heure.", ["crisis", 2]),
     ],
   },
   {
@@ -121,6 +128,7 @@ export const SCENARIOS: readonly Scenario[] = [
         title: { fr: "Lien de connexion piégé" },
         passed: { fr: "Un e-mail « document partagé » mène vers une fausse page de connexion." },
         blockers: [D("La protection anti-hameçonnage reconnaît la page piégée au clic.", ["mailsec", 3])],
+        detectors: [D("Un destinataire formé signale l'e-mail ; il est retiré des autres boîtes.", ["awareness", 2])],
       },
       {
         id: "click", at: "postes",
@@ -135,14 +143,21 @@ export const SCENARIOS: readonly Scenario[] = [
         blockers: [
           D("Clé FIDO2 : elle refuse de s'authentifier sur un faux domaine.", ["mfa", 3]),
           D("Accès conditionnel : seuls les appareils gérés de l'entreprise peuvent se connecter.", ["idp", 3], ["mdm", 2]),
+          D("Tenant durci : accès conditionnel sur l'appareil, jeton de session lié au poste.", ["saas", 2], ["mdm", 2]),
         ],
-        detectors: [D("Le SIEM repère une connexion depuis un pays inhabituel.", ["logs", 2], ["siem", 2])],
+        detectors: [
+          D("Le SIEM repère une connexion depuis un pays inhabituel.", ["logs", 2], ["siem", 2]),
+          D("La surveillance du tenant signale une connexion à risque.", ["saas", 3]),
+        ],
       },
       {
-        id: "mailbox", at: "compute",
+        id: "mailbox", at: "cloudApps",
         title: { fr: "Installation dans la messagerie" },
         passed: { fr: "L'attaquant lit les échanges et crée une règle qui masque les réponses." },
-        detectors: [D("Le SIEM alerte sur la création d'une règle de transfert suspecte.", ["siem", 2])],
+        detectors: [
+          D("Le SIEM alerte sur la création d'une règle de transfert suspecte.", ["siem", 2]),
+          D("La surveillance du tenant détecte la règle de messagerie suspecte.", ["saas", 3]),
+        ],
       },
       {
         id: "fraud", at: "postes",
@@ -166,6 +181,7 @@ export const SCENARIOS: readonly Scenario[] = [
         blockers: [
           D("Le WAF bloque la tentative d'exploitation.", ["waf", 2]),
           D("Le correctif était déjà appliqué, dans les délais.", ["patch", 3]),
+          D("Service exposé connu de l'inventaire et corrigé dans le mois.", ["inventory", 3], ["patch", 2]),
         ],
         alt: {
           id: "vpn-flaw", at: "remote",
@@ -226,6 +242,7 @@ export const SCENARIOS: readonly Scenario[] = [
         blockers: [
           D("Le MFA demande un second facteur que l'attaquant n'a pas.", ["mfa", 2]),
           D("Accès par application (ZTNA) : le compte du prestataire n'ouvre qu'un seul outil.", ["remote", 3]),
+          D("Accès prestataire ouvert à la demande : hors intervention, le compte est désactivé.", ["accessReview", 3]),
         ],
         detectors: [D("Le SIEM repère une connexion du prestataire hors de ses horaires habituels.", ["logs", 2], ["siem", 2])],
       },
@@ -312,7 +329,8 @@ export const SCENARIOS: readonly Scenario[] = [
         title: { fr: "Accès hors de son périmètre" },
         passed: { fr: "Ses droits, jamais revus, lui ouvrent les dossiers de toute l'équipe commerciale." },
         blockers: [
-          D("Droits revus régulièrement : il n'accède qu'à ses propres clients.", ["dlp", 1], ["idp", 3]),
+          D("Droits revus chaque trimestre : il n'accède qu'à ses propres clients.", ["accessReview", 3]),
+          D("Partages cloisonnés et rôles fins dans l'annuaire : il n'accède qu'à ses propres clients.", ["dlp", 1], ["idp", 3]),
           D("Microsegmentation : chaque application n'est ouverte qu'à ceux qui en ont besoin.", ["segmentation", 3]),
         ],
         detectors: [D("Le SIEM repère un volume d'accès anormal pour ce compte.", ["logs", 2], ["siem", 2])],
@@ -426,4 +444,180 @@ export const SCENARIOS: readonly Scenario[] = [
       D("Données chiffrées avec des clés séparées : la fuite est inexploitable.", ["encryption", 3]),
     ],
   },
+  {
+    id: "ot",
+    title: { fr: "Arrêt de la production" },
+    summary: { fr: "Entré par le réseau de bureau, l'attaquant rejoint l'atelier et arrête les automates." },
+    basedOn: { fr: "les attaques contre des sites industriels documentées par l'ANSSI et le CERT-FR (rançongiciels débordant sur l'OT, sabotage d'automates)" },
+    when: (c) => c.risk.ot,
+    steps: [
+      {
+        id: "mail", at: "mailsec",
+        title: { fr: "E-mail piégé au bureau" },
+        passed: { fr: "Un poste du service méthodes est compromis par une pièce jointe." },
+        blockers: [D("La passerelle détecte la pièce jointe malveillante dans son bac à sable.", ["mailsec", 3])],
+        detectors: [D("Un destinataire formé reconnaît le piège et le signale.", ["awareness", 2])],
+      },
+      {
+        id: "foothold", at: "postes",
+        title: { fr: "Prise de contrôle du poste" },
+        passed: { fr: "Le logiciel malveillant s'installe ; ce poste sert aussi à superviser l'atelier." },
+        blockers: [D("L'EDR reconnaît le comportement malveillant et isole le poste.", ["edr", 3])],
+        detectors: [D("L'EDR lève une alerte sur un comportement suspect.", ["edr", 2])],
+      },
+      {
+        id: "cross", at: "otgw",
+        title: { fr: "Passage vers l'atelier" },
+        passed: { fr: "Le réseau de bureau et celui de l'atelier communiquent librement : l'attaquant traverse." },
+        blockers: [D("Pare-feu industriel et zone tampon : un poste de bureau ne joint aucun automate.", ["otSeg", 2])],
+        detectors: [
+          D("La sonde industrielle voit un poste inconnu parler aux automates.", ["otMon", 2]),
+          D("La détection réseau repère des flux inhabituels vers l'atelier.", ["ndr", 2]),
+        ],
+        alt: {
+          id: "vendor", at: "remote",
+          title: { fr: "Plan B : télémaintenance du fournisseur" },
+          passed: { fr: "La passerelle tient ; l'attaquant passe par l'accès de télémaintenance du fabricant des machines." },
+          blockers: [
+            D("Télémaintenance uniquement via le bastion, ouverte à la demande.", ["otSeg", 3]),
+            D("Accès prestataire ouvert à la demande et clos ensuite.", ["accessReview", 3], ["mfa", 2]),
+          ],
+        },
+      },
+      {
+        id: "recon", at: "plc",
+        title: { fr: "Repérage des automates" },
+        passed: { fr: "Il liste les automates, leurs programmes et les postes de conduite." },
+        detectors: [D("La sonde industrielle détecte un balayage des automates.", ["otMon", 2])],
+      },
+      {
+        id: "stop", at: "plc",
+        title: { fr: "Arrêt des automates" },
+        passed: { fr: "Il envoie des ordres d'arrêt et chiffre les postes de supervision : les lignes s'arrêtent." },
+        detectors: [D("La sonde voit passer des commandes d'arrêt anormales.", ["otMon", 1])],
+      },
+    ],
+    impact: { fr: "Production arrêtée, parfois des jours, le temps de vérifier chaque automate avant de redémarrer en sécurité." },
+    aftermath: [
+      D("Programmes des automates sauvegardés hors ligne : on recharge au lieu de reprogrammer.", ["backup", 3], ["otMon", 1]),
+      D("Plan de reprise de l'atelier testé : l'ordre de redémarrage est connu.", ["pra", 2]),
+      D("Cellule de crise prête : arrêt contrôlé et décisions rapides.", ["crisis", 2]),
+    ],
+  },
+  {
+    id: "cloudleak",
+    title: { fr: "Fuite depuis le cloud" },
+    summary: { fr: "Un stockage cloud mal réglé et une clé d'accès oubliée suffisent à vider des données, sans toucher au réseau." },
+    basedOn: { fr: "les fuites récurrentes de compartiments de stockage publics et de clés d'accès publiées par erreur" },
+    when: (c) => c.risk.cloud !== "low",
+    steps: [
+      {
+        id: "scan", at: "internet",
+        title: { fr: "Recherche de stockages ouverts" },
+        passed: { fr: "Des robots parcourent Internet à la recherche de stockages et de clés exposés." },
+      },
+      {
+        id: "key", at: "iaas",
+        title: { fr: "Clé d'accès récupérée" },
+        passed: { fr: "Une clé d'accès traîne dans un dépôt de code public : elle ouvre le compte cloud." },
+        blockers: [
+          D("Rôles au plus juste et clés à durée de vie courte : la clé ne donne presque rien.", ["cloudSec", 2]),
+          D("Surface exposée suivie en continu : la clé publiée est repérée et révoquée.", ["inventory", 3]),
+        ],
+        detectors: [D("Le SIEM repère une utilisation de la clé depuis une adresse inconnue.", ["logs", 2], ["siem", 2])],
+      },
+      {
+        id: "bucket", at: "iaas",
+        title: { fr: "Lecture des stockages" },
+        passed: { fr: "Il liste les stockages du compte : sauvegardes de bases et exports clients s'y trouvent." },
+        blockers: [D("Gestion de posture : un stockage lisible largement est bloqué avant d'être exploité.", ["cloudSec", 3])],
+        detectors: [D("Les journaux du cloud alertent sur une lecture massive.", ["cloudSec", 2], ["siem", 2])],
+      },
+      {
+        id: "exfil", at: "internet",
+        title: { fr: "Copie vers un compte de l'attaquant" },
+        passed: { fr: "Les données sont copiées vers un compte cloud qu'il contrôle." },
+        detectors: [D("Le SOC voit un transfert sortant inhabituel et coupe la clé.", ["soc", 2], ["siem", 2])],
+      },
+    ],
+    impact: { fr: "Données clients publiées ou revendues, notification à la CNIL et aux personnes concernées." },
+    aftermath: [D("Données chiffrées avec des clés séparées : la fuite est inexploitable.", ["encryption", 3])],
+  },
 ];
+
+/**
+ * Techniques MITRE ATT&CK (Enterprise) par étape, clé « scénario:étape ».
+ * Une étape sans technique (vol physique, intention) n'a pas d'entrée.
+ */
+export const TECHNIQUES: Record<string, readonly string[]> = {
+  "ransomware:mail": ["T1566.001"],
+  "ransomware:drive-by": ["T1189"],
+  "ransomware:exec": ["T1204.002"],
+  "ransomware:privesc": ["T1003", "T1078.002"],
+  "ransomware:lateral": ["T1021"],
+  "ransomware:backup": ["T1490"],
+  "ransomware:encrypt": ["T1486"],
+  "aitm:mail": ["T1566.002"],
+  "aitm:click": ["T1204.001"],
+  "aitm:relay": ["T1557", "T1539"],
+  "aitm:mailbox": ["T1564.008", "T1114.003"],
+  "aitm:fraud": ["T1657"],
+  "exposed:exploit": ["T1190"],
+  "exposed:vpn-flaw": ["T1190", "T1133"],
+  "exposed:persist": ["T1505.003"],
+  "exposed:pivot": ["T1021"],
+  "exposed:collect": ["T1005"],
+  "exposed:exfil": ["T1041"],
+  "supplier:steal": ["T1199"],
+  "supplier:login": ["T1133", "T1078"],
+  "supplier:admin": ["T1078"],
+  "supplier:wipe": ["T1490"],
+  "supplier:deploy": ["T1486"],
+  "laptop:disk": ["T1005"],
+  "laptop:session": ["T1133"],
+  "laptop:access": ["T1039"],
+  "laptop:leak": ["T1048"],
+  "insider:browse": ["T1039"],
+  "insider:usb": ["T1052.001"],
+  "insider:webmail": ["T1567"],
+  "ddos:botnet": ["T1583.005"],
+  "ddos:flood": ["T1498"],
+  "ddos:app": ["T1499"],
+  "password:list": ["T1589.001"],
+  "password:vpn": ["T1133", "T1078"],
+  "password:portal": ["T1078"],
+  "password:recon": ["T1046"],
+  "password:steal": ["T1486"],
+  "ot:mail": ["T1566.001"],
+  "ot:foothold": ["T1204.002"],
+  "ot:cross": ["T0886", "T0866"],
+  "ot:vendor": ["T0822"],
+  "ot:recon": ["T0846", "T0888"],
+  "ot:stop": ["T0881", "T0813"],
+  "cloudleak:scan": ["T1595"],
+  "cloudleak:key": ["T1552.001", "T1078.004"],
+  "cloudleak:bucket": ["T1530", "T1619"],
+  "cloudleak:exfil": ["T1537"],
+};
+
+/** Noms des techniques (infobulles). */
+export const TECHNIQUE_NAMES: Record<string, string> = {
+  T1566: "Phishing", "T1566.001": "Spearphishing Attachment", "T1566.002": "Spearphishing Link",
+  T1189: "Drive-by Compromise", "T1204.001": "User Execution: Malicious Link", "T1204.002": "User Execution: Malicious File",
+  T1003: "OS Credential Dumping", "T1078": "Valid Accounts", "T1078.002": "Valid Accounts: Domain Accounts",
+  T1021: "Remote Services", T1490: "Inhibit System Recovery", T1486: "Data Encrypted for Impact",
+  T1557: "Adversary-in-the-Middle", T1539: "Steal Web Session Cookie", "T1564.008": "Hide Artifacts: Email Hiding Rules",
+  "T1114.003": "Email Collection: Email Forwarding Rule", T1657: "Financial Theft", T1190: "Exploit Public-Facing Application",
+  T1133: "External Remote Services", "T1505.003": "Server Software Component: Web Shell", T1005: "Data from Local System",
+  T1041: "Exfiltration Over C2 Channel", T1199: "Trusted Relationship", T1039: "Data from Network Shared Drive",
+  T1048: "Exfiltration Over Alternative Protocol", "T1052.001": "Exfiltration over USB", T1567: "Exfiltration Over Web Service",
+  "T1583.005": "Acquire Infrastructure: Botnet", T1498: "Network Denial of Service", T1499: "Endpoint Denial of Service",
+  "T1589.001": "Gather Victim Identity Information: Credentials", T1046: "Network Service Discovery",
+  T0886: "ICS: Remote Services", T0866: "ICS: Exploitation of Remote Services", T0822: "ICS: External Remote Services",
+  T0846: "ICS: Remote System Discovery", T0888: "ICS: Remote System Information Discovery", T0881: "ICS: Service Stop",
+  T0813: "ICS: Denial of Control", T1595: "Active Scanning", "T1552.001": "Unsecured Credentials: Credentials In Files",
+  "T1078.004": "Valid Accounts: Cloud Accounts", T1530: "Data from Cloud Storage", T1619: "Cloud Storage Object Discovery",
+  T1537: "Transfer Data to Cloud Account",
+};
+
+export const techniqueUrl = (id: string) => `https://attack.mitre.org/techniques/${id.replace(".", "/")}/`;

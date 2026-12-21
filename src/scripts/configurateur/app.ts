@@ -16,6 +16,7 @@ import { fill, ui, type UiDict } from "../../lib/configurateur/i18n";
 import {
   DEFAULT_ASSUMPTIONS,
   brickCost,
+  catOn,
   configFromPreset,
   defaultConfig,
   issues as computeIssues,
@@ -27,9 +28,10 @@ import {
   totals as computeTotals,
   type Issue,
 } from "../../lib/configurateur/model";
-import { SCENARIOS, type Scenario } from "../../data/configurateur/attacks";
-import { ATTACKERS, evaluate, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
-import { FNS, FRAMEWORKS, RECOVERY_PRA, coverage, optimize, reqStatus, satisfy, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
+import { SCENARIOS, scenariosFor, TECHNIQUES, TECHNIQUE_NAMES, techniqueUrl, type Defense, type Scenario } from "../../data/configurateur/attacks";
+import { ATTACKERS, adjust, evaluate, isMet, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
+import { encodeConfig, decodeConfig } from "../../lib/configurateur/share";
+import { FNS, FRAMEWORKS, RECOVERY_CRISIS, RECOVERY_PRA, coverage, optimize, reqStatus, roadmap, satisfy, type RoadStep, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
 import type { AttackMark } from "./topology";
 import { tx, type BrickDef, type CategoryId, type Config, type Hosting, type Lang, type Level, type Range, type Redundancy } from "../../lib/configurateur/types";
 
@@ -76,9 +78,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const nf = (lang: Lang, d = 0) => new Intl.NumberFormat(lang === "fr" ? "fr-FR" : "en-GB", { maximumFractionDigits: d, minimumFractionDigits: 0 });
 function money(lang: Lang, v: number): string {
   const a = Math.abs(v);
-  if (a >= 1e6) return `${nf(lang, a >= 1e7 ? 0 : 1).format(v / 1e6)} M€`;
-  if (a >= 1e3) return `${nf(lang).format(v / 1e3)} k€`;
-  return `${nf(lang).format(v)} €`;
+  const [n, u] = a >= 1e6 ? [nf(lang, a >= 1e7 ? 0 : 1).format(v / 1e6), "M"] : a >= 1e3 ? [nf(lang).format(v / 1e3), "k"] : [nf(lang).format(v), ""];
+  // Français : « 145 k€ » ; anglais : « €145k ».
+  return lang === "fr" ? `${n} ${u}€` : `€${n}${u}`;
 }
 const mid = (r: Range) => (r[0] + r[1]) / 2;
 const moneyRange = (lang: Lang, r: Range) => (Math.round(r[0]) === Math.round(r[1]) ? money(lang, r[0]) : `${money(lang, r[0])} – ${money(lang, r[1])}`);
@@ -111,11 +113,15 @@ type View =
   | { kind: "analyze" }
   | { kind: "frameworks" }
   | { kind: "budget" }
+  | { kind: "roadmap" }
+  | { kind: "compare"; idx: number }
   | { kind: "sim" }
   | { kind: "run"; id: string };
 
 /** Scénario demandé par lien (?sim=…) en attente du montage définitif. */
 let pendingDeep: string | null = null;
+/** Configuration reçue par lien, à annoncer une fois le montage terminé. */
+let sharedPending = false;
 const KEY_TOUR = "cfg:tour:v1";
 
 function mount(root: HTMLElement, signal: AbortSignal) {
@@ -132,6 +138,13 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   const redoBtn = q<HTMLButtonElement>("[data-redo]");
   const announce = q("[data-announce]");
 
+  // Lien de partage (#cfg=…) : il remplace la configuration en cours, puis disparaît de l'URL.
+  const shared = decodeConfig(location.hash);
+  if (shared) {
+    store.set(KEY_CURRENT, shared);
+    history.replaceState(history.state, "", location.pathname + location.search);
+    sharedPending = true;
+  }
   let cfg: Config = normalize(store.get(KEY_CURRENT)) ?? defaultConfig();
   const past: Config[] = [];
   const future: Config[] = [];
@@ -220,6 +233,13 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     if (ssr) canvas.append(networkPane);
     else canvas.replaceChildren(layersPane, networkPane);
     canvas.addEventListener("pointerleave", () => hoverCat(null), { signal });
+    // Fondu en bas tant qu'il reste du contenu sous le pli.
+    const moreHint = () => { canvas.toggleAttribute("data-more", canvas.scrollHeight - canvas.scrollTop - canvas.clientHeight > 24); };
+    canvas.addEventListener("scroll", moreHint, { passive: true, signal });
+    const moreObs = new ResizeObserver(moreHint);
+    moreObs.observe(canvas);
+    canvas.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => moreObs.observe(p));
+    signal.addEventListener("abort", () => moreObs.disconnect());
     topology = createTopology(networkPane, {
       lang,
       signal,
@@ -253,6 +273,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       case "branches": return { title: fill(T.nodeBranches, { n: cfg.sites - 1 }), lines: [lvl("wan")] };
       case "remoteUsers": return { title: T.nodeRemote, lines: [lvl("remote"), lvl("mfa")] };
       case "dmz": return { title: T.nodeDmz, lines: [lvl("waf"), lvl("ddos")] };
+      case "cloudApps": return { title: T.nodeSaas, lines: [lvl("saas"), lvl("saasBackup")] };
+      case "iaas": return { title: T.nodeIaas, lines: [lvl("cloudSec")] };
+      case "plc": return { title: T.nodePlc, lines: [lvl("otSeg"), lvl("otMon")] };
       default: return null;
     }
   }
@@ -351,6 +374,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     topology.paint({ cfg: c, warned, selected, preview: previewId, focusCat });
     canvas.querySelector<HTMLElement>(".cfg-map")!.dataset.focus = focusCat ?? "";
     for (const [cid, s] of layerEls) {
+      s.hidden = !catOn(c, cid);
       s.classList.toggle("is-focus", cid === focusCat);
       const v = d.score.byCategory[cid];
       s.style.setProperty("--meter", String(v / 100));
@@ -433,7 +457,11 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         MARKS.map((m) => el("i", { class: "cfg-gauge-mark", style: `--v:${m.v / 100}` }))),
       el("span", { class: "cfg-gauge-labels" }, MARKS.map((m) => el("span", { style: `--v:${m.v / 100}`, text: m.name }))),
     );
-    const recEl = el("span", { class: "cfg-rec", "aria-hidden": "true" }, el("span", { class: "cfg-rec-track" }, recBar.range, recBar.goal));
+    const recEl = el("span", { class: "cfg-rec", "aria-hidden": "true" },
+      el("span", { class: "cfg-rec-track" }, recBar.range, recBar.goal,
+        [1, 7].map((dd) => el("i", { class: "cfg-gauge-mark", style: `--v:${recPos(dd)}` }))),
+      el("span", { class: "cfg-gauge-labels" }, ([[1, T.recMarkDay], [7, T.recMarkWeek], [60, T.recMarkMonth]] as const).map(([dd, t]) => el("span", { style: `--v:${recPos(dd)}`, text: t }))),
+    );
     const costEl = el("span", { class: "cfg-split", "aria-hidden": "true" }, costBar.tools, costBar.staff);
 
     weakBtn = el("button", { type: "button", class: "cfg-weak" }) as HTMLButtonElement;
@@ -499,19 +527,21 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   /** Coût par utilisateur, arrondi à 10 € (« 1 590 € »). */
   const perUser = (annual: number) => {
     const v = annual / Math.max(1, cfg.users);
-    return v >= 10000 ? money(lang, v) : `${nf(lang).format(Math.round(v / 10) * 10)} €`;
+    if (v >= 10000) return money(lang, v);
+    const n = nf(lang).format(Math.round(v / 10) * 10);
+    return lang === "fr" ? `${n} €` : `€${n}`;
   };
   const midDays = (d: Derived) => (d.rec.days[0] + d.rec.days[1]) / 2;
   const signed = (v: number, f: (a: number) => string) => `${v > 0 ? "+" : "−"}${f(Math.abs(v))}`;
   /** Écart entre deux états pour chaque indicateur : texte et sens (meilleur, moins bon, neutre). */
   function gap(a: Derived, b: Derived): Record<Ind, { text: string; dir: "up" | "down" | "cost" } | null> {
     const dp = b.score.global - a.score.global;
-    const dr = b.res.stopped - a.res.stopped;
+    const dr = b.res.value - a.res.value;
     const dd = midDays(b) - midDays(a);
     const dc = mid(b.totals.annual) - mid(a.totals.annual);
     return {
       protection: dp ? { text: signed(dp, String), dir: dp > 0 ? "up" : "down" } : null,
-      resistance: dr ? { text: signed(dr, String), dir: dr > 0 ? "up" : "down" } : null,
+      resistance: dr ? { text: signed(dr, (v) => nf(lang).format(v)), dir: dr > 0 ? "up" : "down" } : null,
       recovery: Math.abs(dd) > 0.01 ? { text: `→ ${formatDays(b.rec.days, lang)}`, dir: dd < 0 ? "up" : "down" } : null,
       cost: Math.abs(dc) >= 500 ? { text: signed(dc, (v) => money(lang, v)), dir: "cost" } : null,
     };
@@ -540,11 +570,12 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
     // Résistance
     const r = d.res;
-    tiles.resistance.v.textContent = `${r.stopped}/${r.total}`;
+    tiles.resistance.v.textContent = `${r.blocked}/${r.total}`;
     resDots.replaceChildren(...r.runs.map((x) => el("i", { "data-o": x.run.outcome })));
-    const rOk = r.stopped >= r.goal;
-    state("resistance", rOk, `${rOk ? "✓ " : ""}${fill(T.indResGoal, { g: r.goal, a: T[`attacker_${attacker}`] })}`);
-    tiles.resistance.box.setAttribute("aria-label", `${T.indResistance} : ${fill(T.indResValue, { n: r.stopped, t: r.total })}. ${tiles.resistance.sub.textContent}`);
+    const rOk = r.value >= r.goal;
+    const plus = r.contained ? `${fill(T.indResContained, { n: r.contained, s: r.contained > 1 ? "s" : "" })} · ` : "";
+    state("resistance", rOk, `${rOk ? "✓ " : ""}${plus}${fill(T.indResGoal, { g: r.goal, a: T[`attacker_${attacker}`] })}`);
+    tiles.resistance.box.setAttribute("aria-label", `${T.indResistance} : ${fill(T.indResValue, { n: r.blocked, t: r.total })}. ${tiles.resistance.sub.textContent}`);
 
     // Reprise
     tiles.recovery.v.textContent = formatDays(d.rec.days, lang);
@@ -602,7 +633,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const b = BRICK_BY_ID.get(w.fix.brick)!;
       weakBtn.replaceChildren(
         el("span", { class: "cfg-weak-k", text: T.weakTitle }),
-        el("b", { text: `${fnName} ${w.value}/100` }),
+        el("b", { text: `${T[`weak_${w.fn}`]} ${w.value}/100`, title: `NIST CSF : ${fnName}` }),
         el("span", { class: "cfg-weak-fix", text: fill(T.weakFix, { b: tx(b.short, lang), l: T.levels[w.fix.level], c: signed(w.fix.cost, (v) => money(lang, v)) }) }),
         svgIcon(ICON_NEXT),
       );
@@ -648,7 +679,13 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     if (opts.message) say(opts.message);
   }
 
+  /** Après un changement, le panneau est reconstruit sous le pointeur immobile : pas d'aperçu
+   *  tant que la souris n'a pas bougé (sinon la carte qui glisse sous elle s'afficherait). */
+  let previewArmed = true;
+  window.addEventListener("pointermove", () => { previewArmed = true; }, { passive: true, signal });
+
   function apply(next: Config, pulseIds: string[], keepPanel = false) {
+    previewArmed = false;
     cfg = next;
     derived = derive(cfg);
     store.set(KEY_CURRENT, cfg);
@@ -787,6 +824,8 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       case "analyze": return viewAnalyze();
       case "frameworks": return viewFrameworks();
       case "budget": return viewBudget();
+      case "roadmap": return viewRoadmap();
+      case "compare": return viewCompare(view.idx);
     }
   }
 
@@ -801,7 +840,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       ),
       svgIcon(ICON_NEXT),
     );
-    const rows = CATEGORIES.map((c) => {
+    const rows = CATEGORIES.filter((c) => catOn(cfg, c.id)).map((c) => {
       const bs = bricksOf(c.id);
       const on = bs.filter((b) => cfg.bricks[b.id].level > 0).length;
       const warn = derived.issues.some((i) => BRICK_BY_ID.get(i.rule.brick)!.category === c.id);
@@ -837,6 +876,8 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     const setRisk = <K extends keyof Config["risk"]>(k: K, v: Config["risk"][K]) => {
       const next = clone(cfg);
       next.risk[k] = v;
+      // Plus d'ateliers : la couche industrielle disparaît, ses briques avec.
+      if (k === "ot" && !v) for (const b of bricksOf("ot")) next.bricks[b.id] = { ...next.bricks[b.id], level: 0 };
       commit(next);
     };
     // Utilisateurs : curseur logarithmique (1 → 20 000) + saisie directe.
@@ -887,6 +928,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         field(T.sensitivity, segmented(T.sensitivity, "sens", opts(GRADES), cfg.risk.sensitivity, (v) => setRisk("sensitivity", v)), T.sensitivityHelp),
         field(T.exposure, segmented(T.exposure, "expo", opts(GRADES), cfg.risk.exposure, (v) => setRisk("exposure", v)), T.exposureHelp),
         field(T.nis2, segmented(T.nis2, "nis2", opts(NIS2), cfg.risk.nis2, (v) => setRisk("nis2", v)), T.nis2Help),
+        field(T.cloudShare, segmented(T.cloudShare, "cloud", opts(GRADES), cfg.risk.cloud, (v) => setRisk("cloud", v)), T.cloudShareHelp),
+        field(T.otLabel, segmented(T.otLabel, "ot", [{ id: "no", name: T.no }, { id: "yes", name: T.yes }], cfg.risk.ot ? "yes" : "no", (v) => setRisk("ot", v === "yes")), T.otHelp),
+        field(T.outsourcedLabel, segmented(T.outsourcedLabel, "outsourced", [{ id: "no", name: T.no }, { id: "yes", name: T.yes }], cfg.risk.outsourced ? "yes" : "no", (v) => setRisk("outsourced", v === "yes")), T.outsourcedHelp),
         el("p", { class: "cfg-note", text: T.riskNote }),
       ),
     ];
@@ -946,7 +990,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
           l > 0 ? el("span", { class: "cfg-level-desc", text: tx(b.levels[l - 1].desc, lang) }) : null,
         ),
       );
-      const on = () => l !== cfg.bricks[id].level && preview(next, id);
+      const on = () => previewArmed && l !== cfg.bricks[id].level && preview(next, id);
       const off = () => preview(null);
       card.addEventListener("pointerenter", on, { signal });
       card.addEventListener("pointerleave", off, { signal });
@@ -996,8 +1040,41 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       issueBox,
       el("div", { class: "cfg-levels", role: "radiogroup", "aria-label": tx(b.name, lang) }, levelOpts),
       options,
+      brickAttacks(id),
       costBox,
     ];
+  }
+
+  /** Où la brique pèse dans les attaques simulées (face à l'attaquant choisi). */
+  function brickAttacks(id: string): Kid {
+    type Row = { sc: Scenario; step: string; kind: "block" | "detect"; d: Defense };
+    const rows: Row[] = [];
+    for (const sc of scenariosFor(cfg)) {
+      for (const st of sc.steps.flatMap((x) => (x.alt ? [x, x.alt] : [x]))) {
+        for (const kind of ["block", "detect"] as const) {
+          const list = (kind === "block" ? st.blockers : st.detectors) ?? [];
+          const hits = list.map((d) => adjust(d, kind, attacker)).filter((d) => d.all.some((r) => r.brick === id));
+          if (!hits.length) continue;
+          // La défense la moins exigeante pour cette brique.
+          const d = hits.reduce((a, x) => (x.all.find((r) => r.brick === id)!.min < a.all.find((r) => r.brick === id)!.min ? x : a));
+          rows.push({ sc, step: tx(st.title, lang), kind, d });
+        }
+      }
+    }
+    if (!rows.length) return el("p", { class: "cfg-help cfg-brick-atk-none", text: T.brickNoAttack });
+    const met = rows.filter((r) => isMet(cfg, r.d)).length;
+    return el("details", { class: "cfg-details", "data-key": "atk" },
+      el("summary", { text: fill(T.brickAttacks, { n: met, t: rows.length }) }),
+      el("ul", { class: "cfg-brick-atk" }, rows.map((r) => {
+        const mine = r.d.all.find((x) => x.brick === id)!;
+        const others = r.d.all.filter((x) => x.brick !== id).map((x) => `${tx(BRICK_BY_ID.get(x.brick)!.short, lang)} ≥ ${T.levels[x.min]}`);
+        const ok = isMet(cfg, r.d);
+        return el("li", { "data-met": String(ok) },
+          el("span", { class: "cfg-brick-atk-where", text: `${tx(r.sc.title, lang)} · ${r.step}` }),
+          el("span", { class: "cfg-brick-atk-what", text: [fill(r.kind === "block" ? T.brickBlocks : T.brickDetects, { l: T.levels[mine.min] }), others.length ? fill(T.brickWith, { o: others.join(", ") }) : ""].filter(Boolean).join(" ") }),
+        );
+      })),
+    );
   }
 
   function issueLine(i: Issue) {
@@ -1048,12 +1125,12 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
     // Protection
     const parts = targetParts(cfg).filter((p) => p.value > 0);
-    const catRows = CATEGORIES.map((c) =>
+    const catRows = CATEGORIES.filter((c) => catOn(cfg, c.id)).map((c) =>
       el("tr", {},
         el("th", { scope: "row", text: tx(c.name, lang) }),
         el("td", {}, meter(sc.byCategory[c.id])),
         el("td", { class: "num", text: String(sc.byCategory[c.id]) }),
-        el("td", { class: "num cfg-muted", text: `${nf(lang).format((sc.weights[c.id] / wsum) * 100)} %` }),
+        el("td", { class: "num cfg-muted", text: `${nf(lang).format((sc.weights[c.id] / wsum) * 100)}${lang === "fr" ? " %" : "%"}` }),
       ));
     const protection = el("details", { class: "cfg-details", open: open("protection"), "data-key": "how:protection" },
       el("summary", { text: `${T.indProtection} · ${sc.global}/100` }),
@@ -1075,7 +1152,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       : run.outcome === "contained" ? fill(T.simContained, { n: run.results.length })
       : T.simCompromised;
     const resistanceBox = el("details", { class: "cfg-details", open: open("resistance"), "data-key": "how:resistance" },
-      el("summary", { text: `${T.indResistance} · ${d.res.stopped}/${d.res.total}` }),
+      el("summary", { text: `${T.indResistance} · ${d.res.blocked}/${d.res.total}${d.res.contained ? ` · ${fill(T.indResContained, { n: d.res.contained, s: d.res.contained > 1 ? "s" : "" })}` : ""}` }),
       el("p", { class: "cfg-help", text: T.howResText }),
       field(T.attacker, segmented(T.attacker, "attacker", ATTACKERS.map((a) => ({ id: a, name: cap(T[`attacker_${a}`]) })), attacker, setAttacker), T[`attackerHelp_${attacker}`]),
       el("ul", { class: "cfg-res-list" }, d.res.runs.map(({ id, run }) => {
@@ -1095,12 +1172,15 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     // Reprise
     const traceText = (t: (typeof d.rec.trace)[number]) =>
       t.key === "base" ? fill(T.recBase, { l: levelName(BRICK_BY_ID.get("backup")!, t.level), d: formatDays(t.days, lang) })
+      : t.key === "identity" ? fill(T.recIdentity, { l: levelName(BRICK_BY_ID.get("idp")!, t.level), d: formatDays(t.days, lang) })
+      : t.key === "crisis" ? fill(T.recCrisis, { l: levelName(BRICK_BY_ID.get("crisis")!, t.level), k: nf(lang, 2).format(RECOVERY_CRISIS[t.level]), d: formatDays(t.days, lang) })
       : t.key === "pra" ? fill(T.recPra, { l: levelName(BRICK_BY_ID.get("pra")!, t.level), k: nf(lang, 2).format(RECOVERY_PRA[t.level]), d: formatDays(t.days, lang) })
       : fill(T.recDr, { l: levelName(BRICK_BY_ID.get("drsite")!, t.level), d: formatDays(t.days, lang) });
     const recoveryBox = el("details", { class: "cfg-details", open: open("recovery"), "data-key": "how:recovery" },
       el("summary", { text: `${T.indRecovery} · ${formatDays(d.rec.days, lang)}` }),
       el("p", { class: "cfg-help", text: T.howRecText }),
       el("ol", { class: "cfg-trace" }, d.rec.trace.map((t) => el("li", { text: traceText(t) }))),
+      el("p", { class: "cfg-help" }, el("b", { text: T.recRpoTitle }), " ", d.rec.rpo ? fill(T.recRpo, { d: formatDays(d.rec.rpo, lang) }) : T.recRpoNone),
       el("p", { class: "cfg-help", text: fill(T.howRecGoal, { v: formatDays([d.rec.goal, d.rec.goal], lang).replace("≈ ", "") }) }),
       cfg.bricks.drsite.level >= 2 && cfg.bricks.backup.level < 2 ? el("p", { class: "cfg-help", text: T.howRecDrNeedsBackup }) : null,
     );
@@ -1181,6 +1261,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
           el("span", { class: "cfg-row-title", text: s.name }),
           el("span", { class: "cfg-row-sub", text: new Date(s.date).toLocaleDateString(lang === "fr" ? "fr-FR" : "en-GB", { dateStyle: "medium" }) }),
         ),
+        el("button", { type: "button", class: "cfg-btn cfg-btn--ghost", "data-key": `cmp:${idx}`, text: T.compare, onclick: () => go({ kind: "compare", idx }) }),
         el("button", { type: "button", class: "cfg-btn cfg-btn--ghost", "data-key": `load:${idx}`, text: T.load, onclick: () => {
           const c = normalize(s.cfg);
           if (c) commit(c, { message: T.restored });
@@ -1191,13 +1272,202 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         } }),
       ),
     );
+    const shareOut = el("p", { class: "cfg-help", "aria-live": "polite" });
+    const shareBtn = el("button", { type: "button", class: "cfg-btn", "data-key": "share", text: T.shareLink });
+    shareBtn.addEventListener("click", async () => {
+      const url = `${location.origin}${location.pathname}#${encodeConfig(cfg)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        shareOut.textContent = T.shareCopied;
+      } catch {
+        // Presse-papiers refusé : le lien reste à copier à la main.
+        const input = el("input", { type: "text", class: "cfg-text", readonly: true, value: url, "aria-label": T.shareLink }) as HTMLInputElement;
+        shareOut.replaceChildren(input);
+        input.select();
+      }
+    }, { signal });
     return [
       header(T.saved),
+      el("div", { class: "cfg-actions" },
+        shareBtn,
+        el("button", { type: "button", class: "cfg-btn cfg-btn--ghost", "data-key": "print", text: T.exportPdf, onclick: printReport }),
+      ),
+      shareOut,
+      el("p", { class: "cfg-help", text: T.shareHelp }),
       el("p", { class: "cfg-field-label", text: T.saveCurrent }),
       form,
       list.length ? el("ul", { class: "cfg-saved" }, items) : el("p", { class: "cfg-help", text: T.noSaved }),
       el("p", { class: "cfg-help", text: T.savedLocal }),
     ];
+  }
+
+  // ---------------------------------------------------------------- comparaison
+
+  function viewCompare(idx: number): Kid[] {
+    const list = store.get<Saved[]>(KEY_SAVED) ?? [];
+    const s = list[idx];
+    const other = s ? normalize(s.cfg) : null;
+    if (!s || !other) return [header(T.compare), el("p", { class: "cfg-help", text: T.noSaved })];
+    const a = derive(other, true);
+    const b = derived;
+    const row = (label: string, va: string, vb: string, delta: number, betterUp: boolean, fmt: string) =>
+      el("tr", {},
+        el("th", { scope: "row", text: label }),
+        el("td", { text: va }),
+        el("td", { text: vb }),
+        el("td", { class: "cfg-cmp-d", "data-dir": Math.abs(delta) < 1e-6 ? "same" : (delta > 0) === betterUp ? "good" : "bad", text: Math.abs(delta) < 1e-6 ? "=" : fmt }),
+      );
+    const dScore = b.score.global - a.score.global;
+    const dBlk = b.res.blocked - a.res.blocked;
+    const dDays = formatDays(a.rec.days, lang) === formatDays(b.rec.days, lang) ? 0 : b.rec.days[1] - a.rec.days[1];
+    const dCost = mid(b.totals.annual) - mid(a.totals.annual);
+    const table = el("table", { class: "cfg-cmp" },
+      el("thead", {}, el("tr", {}, el("th", {}), el("th", { scope: "col", text: s.name }), el("th", { scope: "col", text: T.cmpCurrent }), el("th", { scope: "col", text: "Δ" }))),
+      el("tbody", {},
+        row(T.indProtection, `${Math.round(a.score.global)}`, `${Math.round(b.score.global)}`, dScore, true, `${dScore > 0 ? "+" : "−"}${Math.abs(Math.round(dScore))}`),
+        row(T.indResistance, `${a.res.blocked}/${a.res.total}`, `${b.res.blocked}/${b.res.total}`, dBlk, true, `${dBlk > 0 ? "+" : "−"}${Math.abs(dBlk)}`),
+        row(T.indRecovery, formatDays(a.rec.days, lang), formatDays(b.rec.days, lang), dDays, false, dDays < 0 ? T.cmpFaster : T.cmpSlower),
+        row(T.indCost, money(lang, mid(a.totals.annual)), money(lang, mid(b.totals.annual)), dCost, false, `${dCost > 0 ? "+" : "−"}${money(lang, Math.abs(dCost))}`),
+      ),
+    );
+    const diffs = BRICKS.filter((x) => other.bricks[x.id].level !== cfg.bricks[x.id].level).map((x) => {
+      const from = other.bricks[x.id].level;
+      const to = cfg.bricks[x.id].level;
+      return el("li", { class: "cfg-cmp-item", "data-dir": to > from ? "up" : "down" },
+        el("span", { class: "cfg-row-title", text: tx(x.short, lang) }),
+        el("span", { class: "cfg-row-sub", text: `${levelName(x, from)} → ${levelName(x, to)}` }),
+      );
+    });
+    return [
+      header(fill(T.cmpTitle, { n: s.name })),
+      el("p", { class: "cfg-lead", text: T.cmpLead }),
+      table,
+      el("p", { class: "cfg-field-label", text: fill(T.cmpDiffs, { n: diffs.length }) }),
+      diffs.length ? el("ul", { class: "cfg-cmp-list" }, diffs) : el("p", { class: "cfg-help", text: T.cmpSame }),
+      el("button", { type: "button", class: "cfg-btn cfg-btn--ghost", "data-key": "cmp:load", text: fill(T.cmpLoad, { n: s.name }), onclick: () => commit(other, { message: T.restored }) }),
+    ];
+  }
+
+  // ---------------------------------------------------------------- feuille de route
+
+  let roadCache: { key: string; steps: RoadStep[] } | null = null;
+  function road(): RoadStep[] {
+    const key = JSON.stringify([cfg, attacker]);
+    if (roadCache?.key !== key) roadCache = { key, steps: roadmap(cfg, attacker, derived.score.target) };
+    return roadCache.steps;
+  }
+  /** Configuration obtenue en appliquant les étapes jusqu'à `n` (exclu). */
+  function roadConfig(steps: RoadStep[], n: number): Config {
+    const next = clone(cfg);
+    for (const s of steps.slice(0, n)) {
+      next.bricks[s.brick] = { ...next.bricks[s.brick], level: s.to };
+      for (const w of s.with) next.bricks[w.brick] = { ...next.bricks[w.brick], level: Math.max(next.bricks[w.brick].level, w.to) as Level };
+    }
+    return next;
+  }
+  function roadSub(): string {
+    const steps = road();
+    if (!steps.length) return T.roadmapNone;
+    const cost = steps.reduce((t, s) => t + s.dAnnual, 0);
+    return fill(T.roadmapSub, { n: steps.length, c: money(lang, cost) });
+  }
+
+  function viewRoadmap(): Kid[] {
+    const steps = road();
+    if (!steps.length) return [header(T.roadmap), el("p", { class: "cfg-lead", text: T.roadmapNone })];
+    const phases = ([1, 2, 3] as const).map((ph) => {
+      const idxs = steps.map((s, i) => (s.phase === ph ? i : -1)).filter((i) => i >= 0);
+      if (!idxs.length) return null;
+      const last = idxs[idxs.length - 1] + 1;
+      const items = idxs.map((i) => {
+        const s = steps[i];
+        const b = BRICK_BY_ID.get(s.brick)!;
+        const effects = [
+          s.dScore >= 0.5 ? fill(T.roadPts, { n: Math.round(s.dScore) }) : null,
+          s.dBlocked > 0 ? fill(T.roadBlocked, { n: s.dBlocked }) : null,
+          `${s.dAnnual >= 0 ? "+" : "−"}${money(lang, Math.abs(s.dAnnual))}${T.perYearShort}`,
+        ].filter(Boolean).join(" · ");
+        const li = el("li", { class: "cfg-road-step", "data-key": `road:${i}` },
+          el("span", { class: "cfg-road-n", text: String(i + 1) }),
+          el("span", { class: "cfg-row-main" },
+            el("span", { class: "cfg-row-title", text: `${tx(b.short, lang)} : ${levelName(b, s.from)} → ${levelName(b, s.to)}` }),
+            el("span", { class: "cfg-row-sub", text: effects }),
+            s.with.length ? el("span", { class: "cfg-row-desc", text: fill(T.roadWith, { l: s.with.map((w) => `${tx(BRICK_BY_ID.get(w.brick)!.short, lang)} ${T.levels[w.to].toLowerCase()}`).join(", ") }) }) : null,
+          ),
+        );
+        li.addEventListener("pointerenter", () => preview(roadConfig(steps, i + 1), s.brick), { signal });
+        li.addEventListener("pointerleave", () => preview(null), { signal });
+        return li;
+      });
+      const apply = el("button", { type: "button", class: "cfg-fix cfg-fix--accent", "data-key": `road:apply:${ph}`, text: T.roadApply });
+      apply.addEventListener("click", () => {
+        const next = roadConfig(steps, last);
+        commit(next, { pulseIds: changedIds(cfg, next), message: fill(T.roadDone, { p: T[`roadPhase${ph}`] }) });
+      }, { signal });
+      return el("section", { class: "cfg-road-phase", "data-phase": String(ph) },
+        el("h3", { class: "cfg-road-title" }, T[`roadPhase${ph}`], el("span", { class: "cfg-road-when", text: T[`roadWhen${ph}`] })),
+        el("ol", { class: "cfg-road" }, items),
+        apply,
+      );
+    });
+    const end = derive(roadConfig(steps, steps.length), true);
+    return [
+      header(T.roadmap),
+      el("p", { class: "cfg-lead", text: T.roadmapLead }),
+      ...phases,
+      el("p", { class: "cfg-help", text: fill(T.roadEnd, {
+        s: Math.round(end.score.global), t: Math.round(end.score.target),
+        r: `${end.res.blocked}/${end.res.total}`, d: formatDays(end.rec.days, lang), c: money(lang, mid(end.totals.annual)),
+      }) }),
+      el("p", { class: "cfg-note", text: T.roadmapNote }),
+    ];
+  }
+
+  // ---------------------------------------------------------------- export PDF (impression)
+
+  function printReport() {
+    document.querySelector(".cfg-report")?.remove();
+    const d = derived;
+    const sector = SECTORS.find((s) => s.id === cfg.risk.sector)!;
+    const grade = (g: string) => tx(GRADES.find((x) => x.id === g)!.name, lang).toLowerCase();
+    const nis2 = tx(NIS2.find((x) => x.id === cfg.risk.nis2)!.name, lang);
+    const kpi = (label: string, value: string, sub: string) => el("div", { class: "cfg-rep-kpi" }, el("p", { class: "cfg-rep-label", text: label }), el("p", { class: "cfg-rep-value", text: value }), el("p", { class: "cfg-rep-sub", text: sub }));
+    const layers = CATEGORIES.filter((c) => catOn(cfg, c.id)).map((c) =>
+      el("tr", {},
+        el("th", { scope: "row" }, tx(c.name, lang), el("span", { class: "cfg-rep-sub", text: ` ${Math.round(d.score.byCategory[c.id])}/100` })),
+        el("td", { text: bricksOf(c.id).map((b) => `${tx(b.short, lang)} : ${levelName(b, cfg.bricks[b.id].level)}`).join(" · ") }),
+      ));
+    const scenarios = d.res.runs.map((r) => el("li", {}, el("b", { text: `${tx(SCENARIOS.find((s) => s.id === r.id)!.title, lang)} : ` }), T[`outcome_${r.run.outcome}`]));
+    const steps = road();
+    const rep = el("section", { class: "cfg-report", "aria-hidden": "true" },
+      el("header", {},
+        el("p", { class: "cfg-rep-label", text: "audit-hq.dev" }),
+        el("h1", { text: T.repTitle }),
+        el("p", { class: "cfg-rep-sub", text: `${new Date().toLocaleDateString(lang === "fr" ? "fr-FR" : "en-GB", { dateStyle: "long" })} · ${fill(T.repProfile, {
+          u: nf(lang).format(cfg.users), s: cfg.sites, sec: tx(sector.name, lang), n: nis2, c: grade(cfg.risk.cloud),
+        })}${cfg.risk.ot ? ` · ${T.otLabel}` : ""}${cfg.risk.outsourced ? ` · ${T.outsourcedLabel}` : ""}` }),
+      ),
+      el("div", { class: "cfg-rep-kpis" },
+        kpi(T.indProtection, `${Math.round(d.score.global)}/100`, fill(T.repTarget, { t: Math.round(d.score.target) })),
+        kpi(T.indResistance, `${d.res.blocked}/${d.res.total}`, fill(T.indResContained, { n: d.res.contained, s: d.res.contained > 1 ? "s" : "" })),
+        kpi(T.indRecovery, formatDays(d.rec.days, lang), d.rec.rpo ? fill(T.recRpo, { d: formatDays(d.rec.rpo, lang) }) : T.recRpoNone),
+        kpi(T.indCost, `${money(lang, mid(d.totals.annual))}${T.perYearShort}`, `${nf(lang).format(Math.round(d.totals.fte * 10) / 10)} ${T.fteShort}`),
+      ),
+      el("h2", { text: T.repLayers }),
+      el("table", {}, el("tbody", {}, layers)),
+      el("h2", { text: fill(T.repScenarios, { a: T[`attacker_${attacker}`] }) }),
+      el("ul", {}, scenarios),
+      el("h2", { text: T.frameworks }),
+      el("ul", {}, FRAMEWORKS.map((f) => { const c = coverage(cfg, f); return el("li", {}, el("b", { text: `${tx(f.name, lang)} : ` }), `${c.met}/${c.total} ${T.reqCovered}`); })),
+      steps.length ? el("h2", { text: T.roadmap }) : null,
+      steps.length ? el("ol", {}, steps.map((s) => { const b = BRICK_BY_ID.get(s.brick)!; return el("li", { text: `${tx(b.short, lang)} : ${levelName(b, s.from)} → ${levelName(b, s.to)} (${T[`roadPhase${s.phase}`]})` }); })) : null,
+      el("p", { class: "cfg-rep-note", text: T.repNote }),
+      el("p", { class: "cfg-rep-note", text: `${location.origin}${location.pathname}#${encodeConfig(cfg)}` }),
+    );
+    document.body.append(rep);
+    const done = () => rep.remove();
+    window.addEventListener("afterprint", done, { once: true });
+    window.print();
   }
 
   // ---------------------------------------------------------------- mode Analyser
@@ -1233,6 +1503,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       el("div", { class: "cfg-list" },
         row("view:frameworks", T.frameworks, covers, T.frameworksDesc, () => go({ kind: "frameworks" })),
         row("view:budget", T.budget, budgetSub, T.budgetDesc, () => go({ kind: "budget" })),
+        row("view:roadmap", T.roadmap, roadSub(), T.roadmapDesc, () => go({ kind: "roadmap" })),
       ),
     ];
   }
@@ -1263,6 +1534,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         el("div", { class: "cfg-req-body" },
           el("p", { class: "cfg-req-title" }, el("span", { class: "cfg-req-ref", text: r.ref }), tx(r.title, lang)),
           st === "org" ? el("p", { class: "cfg-help", text: T.reqOrg }) : el("p", { class: "cfg-needs" }, chips),
+          r.why ? el("p", { class: "cfg-req-why", text: tx(r.why, lang) }) : null,
           action,
         ),
       );
@@ -1270,8 +1542,25 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         li.addEventListener("pointerenter", () => hint(r.needs!.map((n) => n.brick)), { signal });
         li.addEventListener("pointerleave", () => hint(null), { signal });
       }
-      return li;
+      return { li, st, group: r.group };
     });
+    // Référentiel à chapitres : un bloc repliable par chapitre, ouvert s'il reste des mesures à couvrir.
+    const list = f.groups
+      ? el("div", { class: "cfg-chapters" }, f.groups.map((g) => {
+          const mine = items.filter((x) => x.group === g.id);
+          const tech = mine.filter((x) => x.st !== "org");
+          const met = tech.filter((x) => x.st === "met").length;
+          const done = met === tech.length;
+          return el("details", { class: "cfg-chapter", "data-done": String(done), open: done ? undefined : true, "data-key": `ch:${f.id}:${g.id}` },
+            el("summary", {},
+              el("span", { class: "cfg-req-ref", text: g.id }),
+              el("span", { class: "cfg-chapter-title", text: tx(g.title, lang) }),
+              el("span", { class: "cfg-chapter-count", text: tech.length ? `${met}/${tech.length}` : "—" }),
+            ),
+            el("ul", { class: "cfg-reqs" }, mine.map((x) => x.li)),
+          );
+        }))
+      : el("ul", { class: "cfg-reqs" }, items.map((x) => x.li));
     return [
       header(T.frameworks),
       segmented(T.frameworks, "fw", FRAMEWORKS.map((x) => ({ id: x.id, name: tx(x.name, lang) })), frameworkId, (v) => { frameworkId = v; renderPanel("none"); }),
@@ -1279,7 +1568,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         el("p", {}, el("b", { text: `${cov.met}/${cov.total}` }), ` ${T.reqCovered}`),
         el("span", { class: "cfg-cover-bar", style: `--v:${cov.total ? cov.met / cov.total : 0}`, "aria-hidden": "true" }, el("i")),
       ),
-      el("ul", { class: "cfg-reqs" }, items),
+      list,
       el("p", { class: "cfg-help" }, tx(f.source, lang), " ", el("a", { href: f.url, target: "_blank", rel: "noopener", text: T.reqSource })),
       el("p", { class: "cfg-note", text: T.reqDisclaimer }),
     ];
@@ -1487,7 +1776,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       el("p", { class: "cfg-lead", text: T.simLead }),
       field(T.attacker, segmented(T.attacker, "attacker", ATTACKERS.map((a) => ({ id: a, name: cap(T[`attacker_${a}`]) })), attacker, setAttacker), T[`attackerHelp_${attacker}`]),
       el("div", { class: "cfg-list" },
-        SCENARIOS.map((sc) => el("button", {
+        scenariosFor(cfg).map((sc) => el("button", {
           type: "button", class: "cfg-row cfg-row--tall", "data-key": `run:${sc.id}`,
           onclick: () => { go({ kind: "run", id: sc.id }); startRun(sc.id); },
         },
@@ -1519,11 +1808,34 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       segmented(T.simSpeed, "speed", SPEEDS.map((v) => ({ id: String(v) as "1", name: `×${v}` })), String(speed) as "1", (v) => setSpeed(+v as 1)),
     );
 
+    /** Règle lisible : une pastille par brique exigée, verte si elle est en place. */
+    const rule = (d: Defense) => el("span", { class: "cfg-needs" }, d.all.map((x) =>
+      el("span", { class: "cfg-need", "data-ok": String(cfg.bricks[x.brick].level >= x.min) },
+        `${tx(BRICK_BY_ID.get(x.brick)!.short, lang)} ≥ ${T.levels[x.min].toLowerCase()}`)));
+    /** Défense la plus proche d'être en place (le moins de briques manquantes). */
+    const nearest = (defs: readonly Defense[] | undefined, kind: "block" | "detect") => {
+      const list = (defs ?? []).map((d) => adjust(d, kind, attacker));
+      const missing = (d: Defense) => d.all.filter((x) => cfg.bricks[x.brick].level < x.min).length;
+      return list.sort((a, b) => missing(a) - missing(b))[0];
+    };
+    const techs = (sid: string) => (TECHNIQUES[`${sc.id}:${sid}`] ?? []).map((t) =>
+      el("a", { class: "cfg-ttp", href: techniqueUrl(t), target: "_blank", rel: "noopener", title: `MITRE ATT&CK · ${TECHNIQUE_NAMES[t] ?? t}`, text: t }));
+
     let n = 0;
     const items = shown.map((res, i) => {
       const status = res.status;
       const why = res.defense ? tx(res.defense.why, lang) : "";
       const num = res.alt ? "↳" : `${++n}.`;
+      const block = status === "passed" || status === "detected" ? nearest(res.step.blockers, "block") : undefined;
+      const detect = status === "passed" ? nearest(res.step.detectors, "detect") : undefined;
+      const rules = status === "blocked" && res.defense ? el("p", { class: "cfg-tl-rule" }, el("span", { text: T.simRuleMet }), rule(res.defense))
+        : status === "detected" && res.defense ? el("p", { class: "cfg-tl-rule" }, el("span", { text: T.simRuleDetect }), rule(res.defense))
+        : null;
+      const needed = [
+        block ? el("p", { class: "cfg-tl-rule" }, el("span", { text: T.simRuleBlock }), rule(block)) : null,
+        detect ? el("p", { class: "cfg-tl-rule" }, el("span", { text: T.simRuleDetectNeed }), rule(detect)) : null,
+        status === "passed" && !block && !detect ? el("p", { class: "cfg-tl-rule cfg-muted", text: T.simRuleNone }) : null,
+      ];
       const line =
         status === "blocked" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusBlocked }), " ", why, res.pivot ? el("span", { class: "cfg-tl-pivot", text: ` ${T.simPivot}` }) : null)
         : status === "contained" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusContained }), " ",
@@ -1534,9 +1846,11 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       return el("li", { class: "cfg-tl-item", "data-status": status, "data-alt": res.alt ? "" : undefined, "data-new": i === shown.length - 1 ? "" : undefined },
         el("span", { class: "cfg-tl-dot", "aria-hidden": "true" }),
         el("div", {},
-          el("p", { class: "cfg-tl-title", text: `${num} ${tx(res.step.title, lang)}` }),
+          el("p", { class: "cfg-tl-title" }, `${num} ${tx(res.step.title, lang)}`, techs(res.step.id)),
           status === "blocked" || status === "contained" ? null : el("p", { class: "cfg-tl-text", text: tx(res.step.passed, lang) }),
           line,
+          rules,
+          needed,
         ),
       );
     });
@@ -1553,7 +1867,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
   /** Récapitulatif du chemin (54) : une pastille par étape ; au survol, le nœud ressort sur le schéma. */
   function recap(r: NonNullable<typeof runState>) {
-    const glyph = (res: StepResult) => (res.pivot ? "↺" : res.status === "passed" ? "✕" : res.status === "detected" ? "!" : "✓");
+    const glyph = (res: StepResult) => (res.pivot ? "↺" : res.status === "passed" ? "→" : res.status === "detected" ? "!" : "✓");
     const nodeName = (id: string) => {
       const n = NODES.find((x) => x.id === id)!;
       return n.brick ? tx(BRICK_BY_ID.get(n.brick)!.short, lang) : tx(n.label!, lang);
@@ -1579,6 +1893,10 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     ].filter(Boolean).join(" · ");
     return el("div", { class: "cfg-recap" },
       el("p", { class: "cfg-sub", text: T.recapTitle }),
+      el("p", { class: "cfg-path-legend" },
+        el("span", { "data-status": "blocked" }, el("i", { text: "✓" }), T.recapLgBlocked),
+        el("span", { "data-status": "detected" }, el("i", { text: "!" }), T.recapLgDetected),
+        el("span", { "data-status": "passed" }, el("i", { text: "→" }), T.recapLgPassed)),
       el("ol", { class: "cfg-path" }, chips),
       el("p", { class: "cfg-help", text: facts }),
     );
@@ -1592,7 +1910,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const dCost = mid(computeTotals(next).annual) - mid(derived.totals.annual);
       const what = f.changes.map((c) => `${tx(BRICK_BY_ID.get(c.brick)!.short, lang)} → ${T.levels[c.min]}`).join(", ");
       const btn = el("button", { type: "button", class: "cfg-fix", "data-key": `simfix:${f.step}:${what}`,
-        text: `${what} · ${dCost >= 0 ? "+" : "−"}${money(lang, Math.abs(dCost))}/an` });
+        text: `${what} · ${dCost >= 0 ? "+" : "−"}${money(lang, Math.abs(dCost))}${T.perYearShort}` });
       btn.addEventListener("click", () => {
         commit(next, { pulseIds: f.changes.map((c) => c.brick) });
         startRun(sc.id);
@@ -1654,9 +1972,18 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   renderPanel("none");
   syncBar();
   root.classList.add("is-ready");
+  if (sharedPending) { sharedPending = false; say(T.sharedLoaded); }
+  // Lien collé alors que la page est déjà ouverte : seul le fragment change, pas de rechargement.
+  window.addEventListener("hashchange", () => {
+    const c = decodeConfig(location.hash);
+    if (!c) return;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    commit(c, { message: T.sharedLoaded });
+  }, { signal });
+
   // Lien profond depuis le Labo ou la Veille : ?sim=<scénario> lance la simulation.
   const deep = new URLSearchParams(location.search).get("sim") ?? pendingDeep;
-  if (deep && SCENARIOS.some((x) => x.id === deep)) {
+  if (deep && scenariosFor(cfg).some((x) => x.id === deep)) {
     // Le montage peut être rejoué aussitôt (chargement puis astro:page-load) : on lance sur le dernier.
     pendingDeep = deep;
     history.replaceState(history.state, "", location.pathname);

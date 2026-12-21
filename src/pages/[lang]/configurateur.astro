@@ -58,7 +58,7 @@ const modes = [
           <button type="button" class="cfg-icon" data-undo aria-label={T.undo} title={`${T.undo} (Ctrl+Z)`} disabled>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5 3.5 9l4 4M4 9h8a4.5 4.5 0 0 1 0 9h-2" /></svg>
           </button>
-          <button type="button" class="cfg-icon" data-redo aria-label={T.redo} title={`${T.redo} (Ctrl+Maj+Z)`} disabled>
+          <button type="button" class="cfg-icon" data-redo aria-label={T.redo} title={`${T.redo} (${lang === "fr" ? "Ctrl+Maj+Z" : "Ctrl+Shift+Z"})`} disabled>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 5 4 4-4 4M16 9H8a4.5 4.5 0 0 0 0 9h2" /></svg>
           </button>
           <button type="button" class="cfg-icon" data-open-saved aria-label={T.saved} title={T.saved}>
@@ -77,7 +77,7 @@ const modes = [
                 <div class="cfg-internet"><span>{T.internet}</span></div>
                 <div class="cfg-stack">
                   {stack.map(({ c, v, bricks }) => (
-                    <section class="cfg-layer" data-cat={c.id} data-grade={v >= 70 ? "good" : v >= 40 ? "mid" : "low"} style={`--meter:${v / 100}`}>
+                    <section class="cfg-layer" data-cat={c.id} hidden={c.onlyOt && !cfg.risk.ot} data-grade={v >= 70 ? "good" : v >= 40 ? "mid" : "low"} style={`--meter:${v / 100}`}>
                       <button type="button" class="cfg-layer-label" data-open-cat={c.id}>
                         <span>{tx(c.name, lang)}</span>
                         <span class="cfg-layer-meter" aria-hidden="true"><i></i></span>
@@ -98,7 +98,7 @@ const modes = [
               <div class="cfg-rail">
                 <p class="cfg-rail-label">{T.transverse}</p>
                 {rail.map(({ c, v, bricks }) => (
-                  <section class="cfg-layer" data-cat={c.id} data-grade={v >= 70 ? "good" : v >= 40 ? "mid" : "low"} style={`--meter:${v / 100}`}>
+                  <section class="cfg-layer" data-cat={c.id} hidden={c.onlyOt && !cfg.risk.ot} data-grade={v >= 70 ? "good" : v >= 40 ? "mid" : "low"} style={`--meter:${v / 100}`}>
                     <button type="button" class="cfg-layer-label" data-open-cat={c.id}>
                       <span>{tx(c.name, lang)}</span>
                       <span class="cfg-layer-meter" aria-hidden="true"><i></i></span>
