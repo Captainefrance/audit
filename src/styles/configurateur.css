@@ -142,7 +142,7 @@
   position: relative;
   isolation: isolate;
   flex: 1 1 80px;
-  min-width: 80px;
+  min-width: max(80px, min-content);
   max-width: 168px;
   display: grid;
   gap: 4px;
@@ -161,8 +161,8 @@
 .cfg-node[data-level="1"] { --n-bg: #fff; --n-line: var(--c-line-2); --n-ink: var(--c-text); border-style: solid; }
 .cfg-node[data-level="2"] { --n-bg: var(--c-accent-soft); --n-line: #9db6d6; --n-ink: var(--c-accent); border-style: solid; }
 .cfg-node[data-level="3"] { --n-bg: var(--c-accent); --n-line: var(--c-accent); --n-ink: #fff; border-style: solid; }
-.cfg-node-name { font-size: 0.78rem; font-weight: 600; line-height: 1.2; }
-.cfg-rail .cfg-node-name { font-size: 0.74rem; max-width: 100%; hyphens: auto; overflow-wrap: anywhere; }
+.cfg-node-name { max-width: 100%; font-size: 0.78rem; font-weight: 600; line-height: 1.2; hyphens: auto; overflow-wrap: break-word; }
+.cfg-rail .cfg-node-name { font-size: 0.74rem; }
 .cfg-node[data-level="0"] .cfg-node-name { font-weight: 500; }
 
 .cfg-pips { display: flex; gap: 3px; }
