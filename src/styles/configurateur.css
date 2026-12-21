@@ -252,28 +252,28 @@
 }
 .topo text { font-family: inherit; }
 
-.topo-zone {
-  fill: rgb(255 255 255 / 0.55);
-  stroke: var(--c-line-2);
-  stroke-width: 1.2;
-  stroke-dasharray: 5 4;
-  pointer-events: none;
-  transition: fill 0.4s, stroke 0.4s, opacity 0.35s;
-}
+/* Zones : cadre et bandeau de titre. Réseau non cloisonné : un seul cadre orange en pointillé. */
+.topo-zone,
+.topo-zone-h { pointer-events: none; transition: fill 0.4s, stroke 0.4s, opacity 0.35s; }
 .topo[data-ready] .topo-zone { transition: x var(--slide), y var(--slide), width var(--slide), height var(--slide), fill 0.4s, stroke 0.4s, opacity 0.35s; }
-.topo-zone[data-hidden] { opacity: 0; }
-.topo-zone--flat { fill: none; stroke: none; }
-.topo[data-seg="2"] .topo-zone:not(.topo-zone--side),
-.topo[data-seg="3"] .topo-zone:not(.topo-zone--side) { stroke: #9db6d6; stroke-dasharray: none; fill: rgb(220 232 245 / 0.28); }
-.topo[data-seg="2"] .topo-zone--flat,
-.topo[data-seg="3"] .topo-zone--flat { fill: none; stroke: none; }
-.topo-zone--side { fill: rgb(255 255 255 / 0.4); }
-.topo-zone-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; fill: var(--c-muted); transition: opacity 0.35s; cursor: default; }
+.topo[data-ready] .topo-zone-h { transition: d var(--slide), fill 0.4s, opacity 0.35s; }
+.topo-zone { fill: rgb(248 250 253 / 0.9); stroke: #c3cfde; stroke-width: 1.2; }
+.topo-zone-h { fill: #e6edf6; }
+.topo-zone[data-hidden],
+.topo-zone-h[data-hidden] { opacity: 0; }
+/* À plat : les zones s'effacent derrière le cadre commun. */
+.topo:not([data-seg="2"]):not([data-seg="3"]) :is(.topo-zone, .topo-zone-h):not(.topo-zone--side, .topo-zone-h--side, .topo-zone--flat, .topo-zone-h--flat) { opacity: 0; }
+.topo-zone--flat { fill: rgb(255 250 244 / 0.85); stroke: #e7b27a; stroke-dasharray: 6 4; }
+.topo-zone-h--flat { fill: #fcebd8; }
+.topo[data-seg="2"] :is(.topo-zone--flat, .topo-zone-h--flat),
+.topo[data-seg="3"] :is(.topo-zone--flat, .topo-zone-h--flat) { opacity: 0; }
+.topo-zone-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; fill: #475569; transition: opacity 0.35s; cursor: default; }
 .topo[data-ready] .topo-zone-label { transition: opacity 0.35s, transform var(--slide); }
 .topo-zone-label[data-hidden] { opacity: 0; }
 .topo-zone-label[data-zone-label] { cursor: pointer; opacity: 0; pointer-events: none; }
 .topo-zone-label[data-zone-label][data-on] { opacity: 1; pointer-events: auto; }
-.topo-zone-label--flat { fill: var(--c-low); }
+.topo-zone-label[data-zone-label]:hover { fill: var(--c-accent-2); }
+.topo-zone-label--flat { fill: #9a4d06; }
 .topo[data-seg="2"] .topo-zone-label--flat,
 .topo[data-seg="3"] .topo-zone-label--flat { opacity: 0; }
 .topo-cell { pointer-events: none; fill: none; stroke: var(--c-accent-2); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0; transition: opacity 0.4s; }
@@ -292,7 +292,7 @@
 }
 .topo[data-ready] .topo-flow { transition: d var(--slide), opacity 0.35s, stroke-width 0.2s; }
 @keyframes topo-flow { to { stroke-dashoffset: -24; } }
-.topo-flow.t-flux { stroke: var(--t-flux); }
+.topo-flow.t-flux { stroke: var(--t-flux); stroke-dasharray: none; animation: none; }
 .topo-flow.t-authentification { stroke: var(--t-authentification); stroke-dasharray: 7 4; }
 .topo-flow.t-sauvegarde { stroke: var(--t-sauvegarde); stroke-dasharray: 1.5 5; stroke-width: 2.4; }
 .topo-flow.t-supervision { stroke: var(--t-supervision); stroke-dasharray: 9 3 2 3; animation-duration: 1.6s; }
@@ -308,37 +308,51 @@
 .topo-marker.t-supervision path { fill: var(--t-supervision); }
 .topo-marker.t-administration path { fill: var(--t-administration); }
 
-/* Nœuds : même code que la vue en couches ; une brique absente n'est pas dessinée. */
-.topo-node { --n-bg: #fff; --n-line: var(--c-line-2); --n-ink: var(--c-text); cursor: pointer; transition: opacity 0.3s var(--ease); outline: none; }
+/* Nœuds : icône (couleur selon le niveau), nom dessous, niveau en traits, pastilles à droite. */
+.topo-node {
+  --i-fill: #e4edf8; --i-stroke: #7d9cc4; --i-detail: #5b7fae;
+  cursor: pointer; transition: opacity 0.3s var(--ease); outline: none;
+}
 .topo[data-ready] .topo-node { transition: transform var(--slide), opacity 0.35s var(--ease); }
 .topo-node[data-hidden],
 .topo-badge[data-hidden] { opacity: 0; pointer-events: none; }
 .topo[data-ready] .topo-node[data-hidden] { transition: transform var(--slide), opacity 0.2s; }
-.topo-node[data-level="0"] { --n-bg: rgb(255 255 255 / 0.7); --n-ink: #94a3b8; }
-.topo-node[data-level="0"] .topo-box { stroke-dasharray: 4 3; }
-.topo-node[data-level="0"] .topo-pips { opacity: 0; }
-.topo-node[data-level="2"] { --n-bg: var(--c-accent-soft); --n-line: #9db6d6; --n-ink: var(--c-accent); }
-.topo-node[data-level="3"] { --n-bg: var(--c-accent); --n-line: var(--c-accent); --n-ink: #fff; }
-.topo-node[data-level="fixed"] { --n-bg: #f8fafc; --n-line: #94a3b8; --n-ink: var(--c-ink); }
-.topo-node--cloud { --n-bg: #fff; }
-.topo-box,
-.topo-ghost { fill: var(--n-bg); stroke: var(--n-line); stroke-width: 1.2; transition: fill 0.35s var(--ease), stroke 0.35s var(--ease), transform 0.4s var(--ease), opacity 0.3s; }
-.topo-node--cloud .topo-box { stroke-dasharray: 4 3; }
-.topo-ghost { opacity: 0; }
+.topo-node[data-level="0"] { --i-fill: #fff; --i-stroke: #b4c0cf; --i-detail: #b4c0cf; }
+.topo-node[data-level="2"] { --i-fill: #9fbfe6; --i-stroke: #3f6aa1; --i-detail: #f5f9fd; }
+.topo-node[data-level="3"] { --i-fill: #2c5c9a; --i-stroke: #1b3f6e; --i-detail: #fff; }
+.topo-node[data-level="fixed"] { --i-fill: #eef1f5; --i-stroke: #8795a8; --i-detail: #6b7a8f; }
+.topo-ico { filter: drop-shadow(0 2px 1.5px rgb(15 35 70 / 0.22)); }
+.topo-ico .ti-b { fill: var(--i-fill); stroke: var(--i-stroke); stroke-width: 1.4; transition: fill 0.35s var(--ease), stroke 0.35s var(--ease); }
+.topo-ico .ti-shine .ti-b { fill: url(#topo-shine); stroke: none; }
+.topo-ico .ti-l { fill: none; stroke: var(--i-detail); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.35s; }
+.topo-ico .ti-thick { stroke-width: 2; }
+.topo-ico .ti-f { fill: var(--i-detail); transition: fill 0.35s; }
+.topo-ico .ti-screen { opacity: 0.35; }
+.topo-ico .ti-a { fill: var(--i-stroke); stroke: #fff; stroke-width: 1.5; }
+.topo-ico .ti-rim { fill: none; stroke: var(--i-stroke); stroke-width: 1.2; }
+.topo-node[data-level="0"] .ti-b { stroke-dasharray: 4 3; }
+.topo-node[data-level="0"] .ti-shine,
+.topo-node[data-level="0"] .topo-ico { filter: none; }
+.topo-node[data-level="0"] .ti-shine { display: none; }
+/* Redondance : l'icône se dédouble. */
+.topo-ghost { opacity: 0; transition: transform 0.4s var(--ease), opacity 0.3s; }
 .topo-node[data-red="ha"] .topo-ghost--1,
-.topo-node[data-red="multi"] .topo-ghost--1 { opacity: 0.8; transform: translate(5px, 5px); }
-.topo-node[data-red="multi"] .topo-ghost--2 { opacity: 0.5; transform: translate(10px, 10px); }
-.topo-label { font-size: 12.5px; font-weight: 600; fill: var(--n-ink); transition: fill 0.35s var(--ease), transform 0.3s var(--ease); pointer-events: none; }
-.topo-node[data-has-sub] .topo-label { transform: translateY(-7px); }
-.topo-sub { font-size: 10.5px; fill: var(--c-muted); font-variant-numeric: tabular-nums; pointer-events: none; }
-.topo-pips rect { fill: var(--n-ink); opacity: 0.2; transition: opacity 0.35s var(--ease), fill 0.35s; }
+.topo-node[data-red="multi"] .topo-ghost--1 { opacity: 0.6; transform: translate(6px, -6px); }
+.topo-node[data-red="multi"] .topo-ghost--2 { opacity: 0.4; transform: translate(12px, -12px); }
+.topo-label { font-size: 13.5px; font-weight: 600; fill: var(--c-ink); paint-order: stroke; stroke: var(--c-bg); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+.topo-node[data-level="0"] .topo-label { fill: #94a3b8; font-weight: 500; }
+.topo-sub { font-size: 11px; fill: var(--c-muted); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--c-bg); stroke-width: 3px; pointer-events: none; }
+.topo-pips rect { fill: #cbd5e1; transition: fill 0.35s var(--ease); }
 .topo-node[data-level="1"] .topo-pips rect:nth-child(-n + 1),
 .topo-node[data-level="2"] .topo-pips rect:nth-child(-n + 2),
-.topo-node[data-level="3"] .topo-pips rect { opacity: 0.85; }
-.topo-node:hover .topo-box,
-.topo-node:focus-visible .topo-box { stroke: var(--c-accent-2); stroke-width: 2; }
-.topo-node[data-selected] .topo-box { stroke: var(--c-accent-2); stroke-width: 2.5; }
-.topo-node[data-preview] .topo-box { animation: topo-preview 1.1s ease-in-out infinite; }
+.topo-node[data-level="3"] .topo-pips rect { fill: var(--c-accent); }
+.topo-node[data-level="0"] .topo-pips { opacity: 0; }
+/* Cadre : survol, sélection, aperçu ; transparent sinon (mais cliquable). */
+.topo-frame { fill: transparent; stroke: transparent; stroke-width: 2; transition: fill 0.2s, stroke 0.2s; }
+.topo-node:hover .topo-frame,
+.topo-node:focus-visible .topo-frame { fill: rgb(219 232 247 / 0.45); stroke: #b9cce4; }
+.topo-node[data-selected] .topo-frame { fill: rgb(219 232 247 / 0.55); stroke: var(--c-accent-2); stroke-width: 2.5; }
+.topo-node[data-preview] .topo-frame { animation: topo-preview 1.1s ease-in-out infinite; }
 @keyframes topo-preview { 50% { stroke: var(--c-accent-2); stroke-width: 3; } }
 
 .topo-warn { transform-box: fill-box; transform-origin: center; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
@@ -348,10 +362,10 @@
 
 .topo-badge { cursor: pointer; outline: none; transition: opacity 0.3s; }
 .topo[data-ready] .topo-badge { transition: transform 0.45s var(--ease), opacity 0.3s; }
-.topo-badge rect { fill: #fff; stroke: var(--c-line-2); transition: fill 0.35s, stroke 0.35s; }
-.topo-badge text { font-size: 9.5px; font-weight: 700; letter-spacing: 0.03em; fill: var(--c-text); transition: fill 0.35s; pointer-events: none; }
-.topo-badge[data-level="2"] rect { fill: var(--c-accent-soft); stroke: #9db6d6; }
-.topo-badge[data-level="2"] text { fill: var(--c-accent); }
+.topo-badge rect { fill: #fff; stroke: #9db6d6; transition: fill 0.35s, stroke 0.35s; }
+.topo-badge text { font-size: 9.5px; font-weight: 700; letter-spacing: 0.03em; fill: #1f4e8c; transition: fill 0.35s; pointer-events: none; }
+.topo-badge[data-level="1"] rect { stroke: var(--c-line-2); }
+.topo-badge[data-level="1"] text { fill: var(--c-text); }
 .topo-badge[data-level="3"] rect { fill: var(--c-accent); stroke: var(--c-accent); }
 .topo-badge[data-level="3"] text { fill: #fff; }
 .topo-badge[data-warn] rect { stroke: var(--c-warn); stroke-width: 1.5; }
@@ -398,10 +412,10 @@
 .topo-key.t-supervision line { stroke: var(--diagram-link-supervision, #4b5563); stroke-dasharray: 9 3 2 3; }
 .topo-key.t-administration line { stroke: var(--diagram-link-administration, #0a0a0a); stroke-dasharray: 12 5; }
 .topo-key.is-risky line { stroke: var(--c-low); stroke-dasharray: 12 5; stroke-width: 2.2; }
-.topo-swatch { position: relative; width: 28px; height: 14px; border-radius: 4px; border: 1px solid var(--c-line-2); background: #fff; flex: none; }
-.topo-swatch.l2 { background: var(--c-accent-soft); border-color: #9db6d6; }
-.topo-swatch.l3 { background: var(--c-accent); border-color: var(--c-accent); }
-.topo-swatch.is-red { box-shadow: 3px 3px 0 -1px var(--c-accent-soft), 3px 3px 0 0 #9db6d6; }
+.topo-swatch { position: relative; width: 22px; height: 16px; border-radius: 4px; border: 1.4px solid #7d9cc4; background: #e4edf8; flex: none; }
+.topo-swatch.l2 { background: #9fbfe6; border-color: #3f6aa1; }
+.topo-swatch.l3 { background: #2c5c9a; border-color: #1b3f6e; }
+.topo-swatch.is-red { box-shadow: 4px -4px 0 -1px #9fbfe6, 4px -4px 0 0 #3f6aa1; margin-top: 3px; }
 .topo-swatch-warn { display: grid; place-items: center; width: 16px; height: 16px; margin: 0 6px; border-radius: 50%; background: var(--c-warn); color: #fff; font-size: 0.7rem; font-weight: 700; flex: none; }
 
 /* Infobulle */
@@ -429,8 +443,7 @@
 .cfg[data-mode="simulate"] .cfg-res-dots { margin: 2px 0; }
 .topo-node--attacker { display: none; }
 .topo[data-sim] .topo-node--attacker { display: inline; animation: cfg-fade-in 0.4s ease-out; }
-.topo-node--attacker { --n-bg: #fdecea; --n-line: var(--c-low); --n-ink: var(--c-low); cursor: default; }
-.topo-node--attacker .topo-box { stroke-width: 1.6; }
+.topo-node--attacker { --i-fill: #fbe3e1; --i-stroke: #b42318; --i-detail: #b42318; cursor: default; }
 /* Pendant une simulation, les flux ordinaires passent au second plan. */
 .topo[data-sim] .topo-flow:not(.is-off) { opacity: 0.16; animation-play-state: paused; }
 .topo[data-sim] .topo-node { cursor: default; }
@@ -444,16 +457,16 @@
 .topo-mark text { fill: #fff; font-size: 11px; font-weight: 700; }
 .topo-node[data-atk] .topo-mark { opacity: 1; animation: topo-mark-in 0.45s var(--ease); }
 @keyframes topo-mark-in { from { transform: scale(0.2); opacity: 0; } }
-.topo-node[data-atk="hit"] { --n-bg: #fdecea; --n-line: var(--c-low); --n-ink: var(--c-low); }
+.topo-node[data-atk="hit"] .topo-frame { stroke: var(--c-low); fill: rgb(192 38 45 / 0.07); }
 .topo-node[data-atk="hit"] .topo-mark circle { fill: var(--c-low); }
-.topo-node[data-atk="detected"] { --n-bg: var(--c-warn-soft); --n-line: var(--c-warn); --n-ink: var(--c-warn); }
+.topo-node[data-atk="detected"] .topo-frame { stroke: var(--c-warn); fill: rgb(217 119 6 / 0.07); }
 .topo-node[data-atk="detected"] .topo-mark circle { fill: var(--c-warn); }
-.topo-node[data-atk="blocked"],
-.topo-node[data-atk="contained"] { --n-bg: #ecf8f0; --n-line: var(--c-good); --n-ink: var(--c-good); }
+.topo-node[data-atk="blocked"] .topo-frame,
+.topo-node[data-atk="contained"] .topo-frame { stroke: var(--c-good); fill: rgb(21 128 61 / 0.07); }
 .topo-node[data-atk="blocked"] .topo-mark circle,
 .topo-node[data-atk="contained"] .topo-mark circle { fill: var(--c-good); }
-.topo-node[data-atk] .topo-box { stroke-width: 2; }
-.topo-node[data-atk-current] .topo-box { animation: topo-atk-pulse 1.2s ease-in-out infinite; }
+.topo-node[data-atk] .topo-frame { stroke-width: 2; }
+.topo-node[data-atk-current] .topo-frame { animation: topo-atk-pulse 1.2s ease-in-out infinite; }
 @keyframes topo-atk-pulse { 50% { stroke-width: 4; } }
 
 /* Panneau de simulation */
@@ -892,7 +905,7 @@
 /* Survol d'une exigence : les briques concernées ressortent. */
 .cfg-node.is-hint { box-shadow: 0 0 0 3px var(--c-accent-2); }
 .topo[data-hinting] .topo-node:not([data-hidden]):not([data-hint]) { opacity: 0.35; }
-.topo-node[data-hint] .topo-box { stroke: var(--c-accent-2); stroke-width: 2.5; }
+.topo-node[data-hint] .topo-frame { stroke: var(--c-accent-2); stroke-width: 2.5; }
 .topo-badge[data-hint] circle, .topo-badge[data-hint] rect { stroke: var(--c-accent-2); stroke-width: 2; }
 @keyframes cfg-rise { from { transform: translateY(6px); opacity: 0; } }
 

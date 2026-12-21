@@ -9,8 +9,6 @@
 import type { LinkType } from "../architecture";
 import type { Txt } from "../../lib/configurateur/types";
 
-export const NODE = { w: 132, h: 42 } as const;
-
 /** Bandes horizontales du haut du schéma, de l'extérieur vers le cœur du réseau. */
 export type BandId = "top" | "edge" | "perim" | "core";
 export type ZoneId = "users" | "servers" | "dmz" | "admin" | "data" | "ot";
@@ -52,10 +50,10 @@ export const NODES: readonly TopoNode[] = [
   { id: "waf", brick: "waf", slot: { band: "perim", x: 680 } },
   { id: "ndr", brick: "ndr", slot: { band: "core", x: 320 } },
   { id: "switch", brick: "switch", slot: { band: "core", x: 500 }, badges: ["nac"] },
-  { id: "postes", label: { fr: "Postes de travail" }, slot: { zone: "users" }, kind: "host", badges: ["edr", "patch", "mdm"] },
   { id: "wifi", brick: "wifi", slot: { zone: "users" } },
-  { id: "compute", brick: "compute", slot: { zone: "servers" }, badges: ["hardening"] },
+  { id: "postes", label: { fr: "Postes de travail" }, slot: { zone: "users" }, kind: "host", badges: ["edr", "patch", "mdm"] },
   { id: "idp", brick: "idp", slot: { zone: "servers" }, badges: ["mfa"] },
+  { id: "compute", brick: "compute", slot: { zone: "servers" }, badges: ["hardening"] },
   { id: "dmz", label: { fr: "Services exposés" }, slot: { zone: "dmz" }, w: 128, kind: "host" },
   { id: "bastion", brick: "bastion", slot: { zone: "admin" }, w: 120 },
   { id: "backup", brick: "backup", slot: { zone: "data" }, badges: ["encryption", "dlp"] },
@@ -78,16 +76,16 @@ export interface ZoneDef {
 
 /** Zones du réseau segmenté. Non segmenté : elles se fondent en un seul réseau à plat. */
 export const ZONES: readonly ZoneDef[] = [
-  { id: "users", name: { fr: "Utilisateurs" }, row: 0, x: 70, w: 300 },
-  { id: "servers", name: { fr: "Serveurs" }, row: 0, x: 410, w: 300 },
-  { id: "dmz", name: { fr: "DMZ" }, row: 0, x: 735, w: 160 },
-  { id: "admin", name: { fr: "Administration" }, row: 1, x: 410, w: 148 },
-  { id: "data", name: { fr: "Sauvegardes" }, row: 1, x: 590, w: 200 },
-  { id: "ot", name: { fr: "Atelier (OT)" }, row: 1, x: 70, w: 300 },
+  { id: "users", name: { fr: "Utilisateurs" }, row: 0, x: 60, w: 330 },
+  { id: "servers", name: { fr: "Serveurs" }, row: 0, x: 410, w: 330 },
+  { id: "dmz", name: { fr: "DMZ" }, row: 0, x: 760, w: 180 },
+  { id: "admin", name: { fr: "Administration" }, row: 1, x: 410, w: 160 },
+  { id: "data", name: { fr: "Sauvegardes" }, row: 1, x: 590, w: 220 },
+  { id: "ot", name: { fr: "Atelier (OT)" }, row: 1, x: 60, w: 330 },
 ];
 export const FLAT_ZONE_NAME: Txt = { fr: "Réseau interne, non cloisonné" };
 export const SIDE_ZONE_NAME: Txt = { fr: "Supervision et reprise" };
-export const SIDE_W = 150;
+export const SIDE_W = 190;
 
 export interface FlowDef {
   id: string;

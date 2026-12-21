@@ -17,12 +17,14 @@ Trois modes : **Configurer**, **Analyser** et **Simuler**.
 | `src/lib/configurateur/types.ts` | Types |
 | `src/lib/configurateur/model.ts` | Coût, score, cible, prérequis (fonctions pures) |
 | `src/lib/configurateur/layout.ts` | Placement adaptatif de la vue réseau |
+| `src/lib/configurateur/route.ts` | Routage orthogonal des liens de la vue réseau |
 | `src/lib/configurateur/attack.ts` | Moteur de simulation |
 | `src/lib/configurateur/indicators.ts` | Résistance, reprise, point faible, référentiels, budget, feuille de route |
 | `src/lib/configurateur/share.ts` | Lien de partage (encodage dans le fragment d'URL) |
 | `src/lib/configurateur/i18n.ts` | Textes d'interface (français et anglais) |
 | `src/scripts/configurateur/app.ts` | Interface |
 | `src/scripts/configurateur/topology.ts` | Rendu SVG de la vue réseau |
+| `src/scripts/configurateur/icons.ts` | Icônes des équipements de la vue réseau |
 | `src/scripts/configurateur/pan.ts` | Zoom et déplacement au doigt |
 | `src/scripts/configurateur/tour.ts` | Visite guidée |
 | `src/styles/configurateur.css` | Styles et animations |
@@ -171,6 +173,10 @@ Les nœuds déclarent un emplacement (`slot`) et non une position fixe :
 Le cadre (`viewBox`) suit en 600 ms. Il ne descend pas sous 940 × 420.
 
 **Zones.** Elles n'apparaissent séparément qu'à partir de la segmentation « standard ». En dessous, toutes se fondent en un seul « réseau interne, non cloisonné ».
+
+**Style schéma réseau.** Chaque nœud est une icône d'équipement (`icons.ts`, dessins originaux, sans logo d'éditeur ; `NODE_ICON` associe un nœud à une icône), son nom dessous et son niveau en trois traits. La couleur de l'icône donne le niveau : contour pointillé au niveau 0, bleu de plus en plus soutenu du niveau 1 au niveau 3, gris pour les éléments fixes. La redondance dédouble l'icône. Les pastilles (EDR, MFA…) s'empilent à droite. Les zones ont un bandeau de titre ; un réseau non cloisonné est un seul cadre orange en pointillé.
+
+**Liens.** Les tracés sont orthogonaux à coins arrondis (`route.ts`) : ils sortent sous un nœud et entrent par le haut, passent dans les couloirs entre bandes et rejoignent la colonne latérale par un tronc vertical. Chaque segment a toujours 6 points, pour que le tracé s'anime quand un nœud apparaît ou disparaît. Les flux applicatifs sont en trait plein, les autres types gardent leur pointillé.
 
 **Flux** (`FLOWS`). Un flux est une suite de nœuds traversés, avec le même type de lien que la page Architecture : flux, authentification, administration, supervision, sauvegarde.
 

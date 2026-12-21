@@ -8,7 +8,8 @@
  *   droite du contenu ; le cadre (viewBox) suit l'ensemble.
  * Fonction pure : testable sans DOM.
  */
-import { NODE, NODES, SIDE_W, ZONES, type BandId, type TopoNode, type ZoneId } from "../../data/configurateur/topology";
+import { NODES, SIDE_W, ZONES, type BandId, type TopoNode, type ZoneId } from "../../data/configurateur/topology";
+import { ICON_HALF, type Foot } from "./route";
 import type { Config } from "./types";
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -21,13 +22,20 @@ export interface Layout {
   /** Contour du réseau interne quand il n'est pas cloisonné. */
   flat: Box;
   side: Box | null;
+  /** Encombrement de chaque nœud (icône, nom, pastilles). */
+  foot: Record<string, Foot>;
+  /** Abscisse du tronc qui longe la colonne de droite. */
+  trunk: number;
   view: Box;
 }
 
 const BANDS: readonly BandId[] = ["top", "edge", "perim", "core"];
-const BAND_GAP = 70;
 const TOP_Y = 40;
-const ZONE_GAP = 20;
+const ZONE_GAP = 18;
+/** Couloir libre entre deux rangées : les liaisons y passent. */
+const CORRIDOR = 22;
+const ZONE_HEAD = 26;
+const SIDE_STEP = 92;
 const MIN_VIEW = { w: 940, h: 420 };
 
 const on = (c: Config, brick: string) => (c.bricks[brick]?.level ?? 0) > 0;
@@ -50,7 +58,12 @@ export function shownNodes(c: Config, forced?: ReadonlySet<string>): Set<string>
   return s;
 }
 
-const half = (n: TopoNode) => (n.w ?? NODE.w) / 2;
+/** Icône (24 au-dessus du centre), nom dessous, niveau ou sous-titre, pastilles à droite. */
+export function footOf(n: TopoNode, badges: number): Foot {
+  const bottom = n.brick ? 46 : n.kind === "host" ? 52 : 40;
+  const row = badges ? ICON_HALF + 66 : ICON_HALF;
+  return { top: 26, bottom, left: 58, right: Math.max(58, row), row };
+}
 
 /** `forced` : nœuds à placer même absents (étapes d'une simulation). */
 export function layout(c: Config, forced?: ReadonlySet<string>): Layout {
@@ -58,40 +71,51 @@ export function layout(c: Config, forced?: ReadonlySet<string>): Layout {
   const pos: Layout["pos"] = {};
   const badges: Layout["badges"] = {};
   for (const n of NODES) if (n.badges) badges[n.id] = n.badges.filter((b) => on(c, b));
-  const bottomOf = (n: TopoNode, y: number) => y + (badges[n.id]?.length ? 42 : NODE.h / 2);
+  const foot: Layout["foot"] = {};
+  for (const n of NODES) foot[n.id] = footOf(n, badges[n.id]?.length ?? 0);
+  const F = (n: TopoNode) => foot[n.id];
 
   // ------------------------------------------------ bandes du haut
   let y = TOP_Y;
   let lastBand = TOP_Y;
+  let lastBottom = 46;
   for (const band of BANDS) {
     const ns = NODES.filter((n) => "band" in n.slot && n.slot.band === band);
     for (const n of ns) pos[n.id] = { x: (n.slot as { x: number }).x, y };
-    if (ns.some((n) => shown.has(n.id))) { lastBand = y; y += BAND_GAP; }
+    const vis = ns.filter((n) => shown.has(n.id) && !n.simOnly);
+    if (vis.length || ns.some((n) => shown.has(n.id))) {
+      lastBand = y;
+      lastBottom = Math.max(40, ...vis.map((n) => F(n).bottom));
+      y += lastBottom + CORRIDOR + 26;
+    }
   }
 
-  // ------------------------------------------------ zones internes, deux rangées
+  // ------------------------------------------------ zones internes : deux rangées, nœuds côte à côte
   const zones = {} as Layout["zones"];
-  let rowTop = lastBand + 68;
+  const top = lastBand + lastBottom + CORRIDOR;
+  let rowTop = top;
   let flatBottom = rowTop;
   for (const row of [0, 1] as const) {
-    const firstY = rowTop + (row === 0 ? 57 : 50);
+    const firstY = rowTop + ZONE_HEAD + 8 + 26;
     let bottom = rowTop;
     const rowZones = ZONES.filter((z) => z.row === row);
     for (const z of rowZones) {
       const ns = NODES.filter((n) => "zone" in n.slot && n.slot.zone === z.id);
-      let i = 0;
+      const vis = ns.filter((n) => shown.has(n.id));
       for (const n of ns) {
-        pos[n.id] = { x: z.x + z.w / 2, y: firstY + i * 85 };
-        if (shown.has(n.id)) { bottom = Math.max(bottom, bottomOf(n, pos[n.id].y) + 14); i++; }
+        // Un nœud absent prend la place qu'il aurait s'il apparaissait.
+        const list = shown.has(n.id) ? vis : ns.filter((m) => shown.has(m.id) || m === n);
+        const i = list.indexOf(n);
+        pos[n.id] = { x: z.x + (z.w * (i + 0.5)) / list.length, y: firstY };
       }
-      zones[z.id] = i ? { x: z.x, y: rowTop, w: z.w, h: 0 } : null;
+      for (const n of vis) bottom = Math.max(bottom, firstY + F(n).bottom + 14);
+      zones[z.id] = vis.length ? { x: z.x, y: rowTop, w: z.w, h: 0 } : null;
     }
     const any = rowZones.some((z) => zones[z.id]);
     for (const z of rowZones) if (zones[z.id]) zones[z.id]!.h = bottom - rowTop;
     if (any) { flatBottom = bottom; rowTop = bottom + ZONE_GAP; }
   }
   const zoneBoxes = ZONES.map((z) => zones[z.id]).filter((b): b is Box => !!b);
-  const top = lastBand + 68;
   const flat: Box = {
     x: Math.min(...zoneBoxes.map((b) => b.x)),
     y: top,
@@ -100,18 +124,18 @@ export function layout(c: Config, forced?: ReadonlySet<string>): Layout {
   };
 
   // ------------------------------------------------ colonne supervision et reprise
-  const rightOf = (ids: string[]) => Math.max(0, ...ids.filter((id) => shown.has(id)).map((id) => pos[id].x + half(NODES.find((n) => n.id === id)!)));
-  const contentRight = Math.max(flat.x + flat.w, rightOf(["ddos", "waf"]));
-  const sideX = contentRight + 80;
+  const rightOf = (ids: string[]) => Math.max(0, ...ids.filter((id) => shown.has(id)).map((id) => pos[id].x + foot[id].right));
+  const contentRight = Math.max(flat.x + flat.w, rightOf(["ddos", "waf", "switch", "ndr"]));
+  const sideX = contentRight + 56;
   const sideTop = lastBand - 12;
   const sideNodes = NODES.filter((n) => "side" in n.slot);
-  let sy = sideTop + 62;
+  let sy = sideTop + ZONE_HEAD + 8 + 26 + 4;
   let sideBottom = sideTop;
   let count = 0;
   for (const n of sideNodes) {
-    if (n.id === "drsite" && count) sy += 20; // la reprise se détache de la supervision
-    pos[n.id] = { x: sideX + SIDE_W / 2, y: sy };
-    if (shown.has(n.id)) { sideBottom = bottomOf(n, sy) + 16; sy += 90; count++; }
+    if (n.id === "drsite" && count) sy += 14; // la reprise se détache de la supervision
+    pos[n.id] = { x: sideX + 70, y: sy };
+    if (shown.has(n.id)) { sideBottom = sy + F(n).bottom + 14; sy += SIDE_STEP; count++; }
   }
   const side = count ? { x: sideX, y: sideTop, w: SIDE_W, h: Math.max(sideBottom, flatBottom) - sideTop } : null;
 
@@ -121,15 +145,16 @@ export function layout(c: Config, forced?: ReadonlySet<string>): Layout {
   for (const n of NODES) {
     if (!shown.has(n.id) || !("band" in n.slot)) continue;
     const p = pos[n.id];
-    boxes.push({ x: p.x - half(n), y: p.y - NODE.h / 2, w: half(n) * 2, h: NODE.h });
+    const f = F(n);
+    boxes.push({ x: p.x - f.left, y: p.y - f.top, w: f.left + f.right, h: f.top + f.bottom });
   }
-  const x0 = Math.min(...boxes.map((b) => b.x)) - 20;
-  const y0 = Math.min(...boxes.map((b) => b.y)) - 16;
-  const x1 = Math.max(...boxes.map((b) => b.x + b.w)) + 20;
-  const y1 = Math.max(...boxes.map((b) => b.y + b.h)) + 16;
+  const x0 = Math.min(...boxes.map((b) => b.x)) - 16;
+  const y0 = Math.min(...boxes.map((b) => b.y)) - 12;
+  const x1 = Math.max(...boxes.map((b) => b.x + b.w)) + 16;
+  const y1 = Math.max(...boxes.map((b) => b.y + b.h)) + 12;
   const w = Math.max(MIN_VIEW.w, x1 - x0);
   const h = Math.max(MIN_VIEW.h, y1 - y0);
   const view = { x: Math.round(x0 - (w - (x1 - x0)) / 2), y: Math.round(y0), w: Math.round(w), h: Math.round(h) };
 
-  return { pos, shown, badges, zones, flat, side, view };
+  return { pos, shown, badges, zones, flat, side, foot, trunk: sideX - 18, view };
 }
