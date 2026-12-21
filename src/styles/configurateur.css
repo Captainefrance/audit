@@ -65,7 +65,7 @@
 .cfg-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
-  height: clamp(580px, calc(100dvh - 200px), 920px);
+  height: clamp(580px, calc(100dvh - 170px), 940px);
   border: 1px solid var(--c-line);
   border-radius: 16px;
   background: var(--c-surface);
@@ -73,20 +73,22 @@
   overflow: hidden;
 }
 .cfg-stage { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; background: var(--c-bg); background-image: radial-gradient(rgb(15 23 42 / 0.06) 1px, transparent 1px); background-size: 18px 18px; }
-.cfg-canvas { position: relative; z-index: 0; min-height: 0; overflow: auto; padding: 22px 22px 16px; }
+.cfg-canvas { position: relative; z-index: 0; min-height: 0; overflow: auto; padding: 18px 20px 14px; }
+/* Contenu qui dépasse : un fondu en bas le signale. */
+.cfg-canvas[data-more]::after { content: ""; position: sticky; z-index: 3; bottom: -14px; display: block; height: 36px; margin: -36px 0 -14px; background: linear-gradient(rgb(243 246 250 / 0), var(--c-bg)); pointer-events: none; }
 
 /* ------------------------------------------------------------------ schéma */
-.cfg-map { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 18px; min-width: 640px; }
-.cfg-main { display: grid; gap: 10px; }
-.cfg-internet { display: flex; justify-content: center; }
-.cfg-internet span { padding: 5px 16px; border-radius: 999px; border: 1px dashed var(--c-line-2); background: var(--c-surface); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.04em; color: var(--c-muted); }
+.cfg-map { display: grid; grid-template-columns: minmax(0, 1fr) 236px; align-items: start; gap: 18px; min-width: 640px; }
+.cfg-main { display: grid; align-content: start; gap: 8px; }
+.cfg-internet { display: flex; justify-content: center; align-items: center; }
+.cfg-internet span { align-self: center; line-height: 1.3; padding: 3px 14px; border-radius: 999px; border: 1px dashed var(--c-line-2); background: var(--c-surface); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.04em; color: var(--c-muted); }
 
-.cfg-stack { position: relative; display: grid; gap: 8px; }
+.cfg-stack { position: relative; display: grid; gap: 6px; }
 /* Colonne vertébrale : le flux qui traverse les couches depuis Internet. */
 .cfg-stack::before {
   content: "";
   position: absolute;
-  left: calc(50% + 55px);
+  left: calc(50% + 50px);
   top: -12px;
   bottom: 8px;
   width: 2px;
@@ -102,12 +104,12 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
+  grid-template-columns: 100px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 7px 10px;
   border: 1px solid var(--c-line);
-  border-radius: 12px;
+  border-radius: 11px;
   background: rgb(255 255 255 / 0.82);
   backdrop-filter: blur(2px);
   transition: opacity 0.3s var(--ease), border-color 0.25s, box-shadow 0.25s, background-color 0.25s;
@@ -119,16 +121,17 @@
 .cfg-map:not([data-focus=""]) .cfg-layer:not(.is-focus) { opacity: 0.5; }
 .cfg-map:not([data-focus=""]) .cfg-layer:not(.is-focus):hover { opacity: 0.85; }
 
-.cfg-layer-label { display: grid; gap: 6px; justify-items: start; border: 0; background: none; padding: 4px; margin: -4px; border-radius: 6px; text-align: left; cursor: pointer; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-muted); }
+.cfg-layer-label { display: grid; gap: 5px; justify-items: start; border: 0; background: none; padding: 4px; margin: -4px; border-radius: 6px; text-align: left; cursor: pointer; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-muted); }
 .cfg-layer-label:hover { color: var(--c-ink); }
 .cfg-layer-meter { position: relative; width: 56px; height: 4px; border-radius: 2px; background: var(--c-line); overflow: hidden; }
 .cfg-layer-meter i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--meter, 0)); background: var(--c-mid); border-radius: inherit; transition: transform 0.5s var(--ease), background-color 0.3s; }
 .cfg-layer[data-grade="good"] .cfg-layer-meter i { background: var(--c-good); }
 .cfg-layer[data-grade="low"] .cfg-layer-meter i { background: #d9a441; }
 
-.cfg-nodes { display: flex; flex-wrap: wrap; gap: 8px; }
-.cfg-rail .cfg-nodes { flex-direction: column; flex-wrap: nowrap; }
-.cfg-rail { display: grid; align-content: start; gap: 8px; padding-left: 16px; border-left: 1px dashed var(--c-line-2); }
+.cfg-nodes { display: flex; flex-wrap: wrap; gap: 6px; }
+.cfg-rail .cfg-nodes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cfg-rail .cfg-layer { padding: 7px 8px; }
+.cfg-rail { display: grid; align-content: start; gap: 6px; padding-top: 30px; padding-left: 16px; border-left: 1px dashed var(--c-line-2); }
 .cfg-rail-label { font-size: 0.68rem; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-muted); margin-top: 2px; }
 
 /* Brique. Niveau : absent (fantôme), basique, standard, avancé — l'intensité monte avec le niveau. */
@@ -138,27 +141,28 @@
   --n-ink: var(--c-muted);
   position: relative;
   isolation: isolate;
-  flex: 1 1 96px;
-  min-width: 96px;
+  flex: 1 1 80px;
+  min-width: 80px;
   max-width: 168px;
   display: grid;
-  gap: 5px;
+  gap: 4px;
   justify-items: start;
-  padding: 8px 10px 9px;
+  padding: 6px 9px 7px;
   border: 1px dashed var(--n-line);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--n-bg);
   color: var(--n-ink);
   text-align: left;
   cursor: pointer;
   transition: background-color 0.35s var(--ease), border-color 0.35s var(--ease), color 0.35s var(--ease), box-shadow 0.25s, transform 0.25s var(--ease);
 }
-.cfg-rail .cfg-node { max-width: none; flex: none; }
+.cfg-rail .cfg-node { max-width: none; min-width: 0; flex: none; padding: 6px 7px 7px; }
 .cfg-node:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
 .cfg-node[data-level="1"] { --n-bg: #fff; --n-line: var(--c-line-2); --n-ink: var(--c-text); border-style: solid; }
 .cfg-node[data-level="2"] { --n-bg: var(--c-accent-soft); --n-line: #9db6d6; --n-ink: var(--c-accent); border-style: solid; }
 .cfg-node[data-level="3"] { --n-bg: var(--c-accent); --n-line: var(--c-accent); --n-ink: #fff; border-style: solid; }
-.cfg-node-name { font-size: 0.8rem; font-weight: 600; line-height: 1.2; }
+.cfg-node-name { font-size: 0.78rem; font-weight: 600; line-height: 1.2; }
+.cfg-rail .cfg-node-name { font-size: 0.74rem; max-width: 100%; hyphens: auto; overflow-wrap: anywhere; }
 .cfg-node[data-level="0"] .cfg-node-name { font-weight: 500; }
 
 .cfg-pips { display: flex; gap: 3px; }
@@ -518,6 +522,12 @@
   transition: background-color 0.15s;
 }
 .cfg-ind:hover { background: var(--c-accent-faint); }
+/* Tuile étroite : on garde l'essentiel lisible plutôt que de tout tronquer. */
+.cfg-hud-tiles > .cfg-ind { container-type: inline-size; }
+@container (max-width: 200px) {
+  .cfg-gauge-labels { display: none; }
+  .cfg-ind-v b { font-size: 1.2rem; }
+}
 .cfg-ind + .cfg-ind::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--c-line); }
 .cfg-ind[data-state="ok"] { --state: var(--c-good); }
 .cfg-ind[data-state="below"] { --state: var(--c-warn); }
@@ -526,7 +536,7 @@
 .cfg-ind-v b { color: var(--c-ink); font-size: 1.45rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .cfg-ind-unit { font-size: 0.78rem; color: var(--c-muted); }
 .cfg-ind-v .cfg-delta { margin-left: 4px; }
-.cfg-ind-sub { font-size: 0.75rem; color: var(--state); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.3s; }
+.cfg-ind-sub { font-size: 0.75rem; line-height: 1.3; color: var(--state); font-variant-numeric: tabular-nums; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; transition: color 0.3s; }
 .cfg-ind[data-state="neutral"] .cfg-ind-sub { color: var(--c-muted); }
 .cfg-ind-ref { font-size: 0.72rem; font-weight: 600; color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .cfg-ind-ref[hidden] { display: none; }
@@ -762,28 +772,18 @@
 @keyframes cfg-fade { from { opacity: 0; } }
 
 /* ------------------------------------------------------------------ petits écrans : panneau sous le schéma */
-@media (max-width: 899px) {
+@media (max-width: 1279px) {
+  .cfg-body { grid-template-columns: minmax(0, 1fr) 340px; }
+  .cfg-map { grid-template-columns: minmax(0, 1fr) 212px; gap: 14px; }
+}
+@media (max-width: 1199px) {
   .cfg { width: calc(100vw - 16px); margin-left: calc(50% - 50vw + 8px); }
   .cfg-body { display: block; height: auto; overflow: visible; border: 0; box-shadow: none; background: none; }
   .cfg-stage { height: auto; border: 1px solid var(--c-line); border-radius: 14px; overflow: hidden; }
   .cfg-canvas { height: 62dvh; min-height: 340px; }
   .cfg-canvas { padding: 14px 14px 12px; }
-  .cfg-map { grid-template-columns: 1fr; min-width: 0; }
-  .cfg-layer { grid-template-columns: 1fr; }
-  .cfg-rail { padding-left: 0; border-left: 0; }
-  .cfg-rail .cfg-nodes { flex-direction: row; flex-wrap: wrap; }
-  .cfg-rail .cfg-node { flex: 1 1 96px; }
-  .cfg-stack::before { left: 50%; }
-  .cfg-hud { padding: 6px; }
-  .cfg-hud-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cfg-ind { padding: 5px 8px 6px; }
-  .cfg-ind:nth-child(3)::before { display: none; }
-  .cfg-ind-v b { font-size: 1.1rem; }
-  .cfg-gauge-labels,
-  .cfg-ind-ref,
-  .cfg-delta { display: none; }
+  .cfg-map { min-width: 0; }
   .cfg-hud-foot { flex-wrap: wrap; }
-  .cfg-weak-fix { display: none; }
   .cfg-panel { margin-top: 12px; border: 1px solid var(--c-line); border-radius: 14px; overflow: visible; }
   .cfg-modes { order: 3; }
   /* Vue réseau : le schéma tient dans l'écran ; on pince pour zoomer. */
@@ -792,6 +792,35 @@
   .cfg-pane--network .topo { min-width: 0; }
   .cfg-pane--network:not([data-zoomed])::after { content: attr(data-zoom-hint); position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 4px 10px; border-radius: 999px; background: rgb(15 27 45 / 0.75); color: #fff; font-size: 0.72rem; white-space: nowrap; pointer-events: none; }
   .cfg[data-mode="simulate"] .cfg-pane--network::after { display: none; }
+}
+@media (max-width: 1199px) and (min-width: 700px) {
+  .cfg-canvas { height: min(72dvh, 640px); }
+  .cfg-canvas:has(> [data-pane="layers"]:not([hidden])) { height: auto; }
+}
+@media (max-width: 699px) {
+  .cfg-map { grid-template-columns: 1fr; }
+  .cfg-layer { grid-template-columns: 1fr; }
+  .cfg-rail { padding-top: 0; padding-left: 0; border-left: 0; }
+  .cfg-rail .cfg-nodes { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+  .cfg-stack::before { left: 50%; }
+  .cfg-pane[data-pane="layers"] { padding-top: 34px; }
+  /* Couches : la page défile, pas le cadre (le cadre ne garde une hauteur fixe que pour le réseau). */
+  .cfg-canvas:has(> [data-pane="layers"]:not([hidden])) { height: auto; min-height: 0; }
+  .cfg-hud { padding: 6px; }
+  .cfg-hud-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cfg-ind { padding: 5px 8px 6px; }
+  .cfg-ind:nth-child(3)::before { display: none; }
+  .cfg-ind-v b { font-size: 1.1rem; }
+  .cfg-gauge-labels,
+  .cfg-ind-ref,
+  .cfg-delta { display: none; }
+  .cfg-weak-fix { display: none; }
+  /* Simulation : le schéma reste à l'écran pendant qu'on lit les étapes en dessous. */
+  body:has(.cfg[data-mode="simulate"]) .hdr { position: relative; }
+  .cfg[data-mode="simulate"] .cfg-stage { position: sticky; top: 0; z-index: 6; border-radius: 0 0 14px 14px; box-shadow: 0 12px 24px -18px rgb(15 27 45 / 0.45); }
+  .cfg[data-mode="simulate"] .cfg-hud { display: none; }
+  .cfg[data-mode="simulate"] .cfg-canvas { height: 42dvh; min-height: 250px; }
+  .cfg[data-mode="simulate"] .cfg-pane--network { padding-top: 40px; }
 }
 .topo-zoom-reset { position: absolute; left: 50%; bottom: 10px; z-index: 3; transform: translateX(-50%); padding: 6px 12px; border: 1px solid var(--c-line); border-radius: 999px; background: rgb(255 255 255 / 0.95); color: var(--c-accent); font-size: 0.8rem; font-weight: 600; box-shadow: 0 6px 16px -10px rgb(15 27 45 / 0.4); animation: cfg-fade 0.2s var(--ease); }
 

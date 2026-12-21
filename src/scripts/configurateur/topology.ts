@@ -500,6 +500,36 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
       }
     }
     drawn = keys;
+    focusAttack(st, animate);
+  }
+
+  /** Petit écran : pendant l'attaque, le cadre suit l'étape en cours pour rester lisible. */
+  let atkFocused = false;
+  function focusAttack(st: AttackState | null, animate: boolean) {
+    const narrow = host.clientWidth > 0 && host.clientWidth < 700;
+    const last = st?.trail[st.trail.length - 1];
+    const ids = [st?.current, last?.from, last?.to].filter((x): x is string => !!x && !!L && L.shown.has(x));
+    if (!narrow || !ids.length) {
+      if (atkFocused && L) { atkFocused = false; setView(L.view, animate); }
+      return;
+    }
+    const pts = ids.map((id) => P(id));
+    let x0 = Math.min(...pts.map((p) => p.x)) - 100;
+    let x1 = Math.max(...pts.map((p) => p.x)) + 100;
+    let y0 = Math.min(...pts.map((p) => p.y)) - 60;
+    let y1 = Math.max(...pts.map((p) => p.y)) + 70;
+    const ratio = host.clientWidth / Math.max(1, host.clientHeight);
+    let w = Math.max(x1 - x0, 380);
+    let h = Math.max(y1 - y0, w / ratio);
+    w = Math.max(w, h * ratio);
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    x0 = cx - w / 2;
+    y0 = cy - h / 2;
+    x1 = x0 + w;
+    y1 = y0 + h;
+    atkFocused = true;
+    setView({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, animate);
   }
 
   return {

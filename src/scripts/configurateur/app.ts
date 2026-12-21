@@ -233,6 +233,13 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     if (ssr) canvas.append(networkPane);
     else canvas.replaceChildren(layersPane, networkPane);
     canvas.addEventListener("pointerleave", () => hoverCat(null), { signal });
+    // Fondu en bas tant qu'il reste du contenu sous le pli.
+    const moreHint = () => { canvas.toggleAttribute("data-more", canvas.scrollHeight - canvas.scrollTop - canvas.clientHeight > 24); };
+    canvas.addEventListener("scroll", moreHint, { passive: true, signal });
+    const moreObs = new ResizeObserver(moreHint);
+    moreObs.observe(canvas);
+    canvas.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => moreObs.observe(p));
+    signal.addEventListener("abort", () => moreObs.disconnect());
     topology = createTopology(networkPane, {
       lang,
       signal,
