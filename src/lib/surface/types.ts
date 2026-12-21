@@ -3,7 +3,7 @@ export type Lang = "fr" | "en";
 export type Txt = { fr: string; en: string };
 export const T = (fr: string, en: string): Txt => ({ fr, en });
 
-export type Category = "dns" | "mail" | "web";
+export type Category = "dns" | "mail" | "web" | "exposure";
 /** C critique, H élevée, M moyenne, L faible, I information (sans points). */
 export type Severity = "C" | "H" | "M" | "L" | "I";
 export type Status = "pass" | "warn" | "fail" | "info";
@@ -25,7 +25,8 @@ export interface Finding {
 /** Éléments d'inventaire (sans note) : ce qu'on apprend du domaine. */
 export interface InventoryItem {
   label: Txt;
-  values: string[];
+  /** Valeurs brutes (enregistrements, noms) ou textes traduits. */
+  values: (string | Txt)[];
 }
 
 export interface Report {
@@ -35,4 +36,6 @@ export interface Report {
   queries: number;
   /** Requêtes en échec (réseau), qui rendent certains contrôles incomplets. */
   errors: number;
+  /** Catégories que l'API n'a pas pu fournir (non notées). */
+  unavailable: Category[];
 }

@@ -19,9 +19,12 @@ active** avec l'infrastructure cible, puis il calcule une note sur 100 et donne 
 | Étape | Source | Où | État |
 |---|---|---|---|
 | 1. DNS et e-mail | DoH | navigateur | fait |
-| 2. Sous-domaines | CT logs (crt.sh) + DoH | navigateur, ou Worker si crt.sh refuse le CORS | à faire |
-| 3. Web, TLS, fichiers `.well-known`, RDAP | HTTP GET, RDAP | Worker `api` dédié | à faire |
+| 2. Sous-domaines, AC émettrices, RDAP | CT logs (crt.sh, Cert Spotter en secours), RDAP, puis DoH | Worker `workers/surface-api` + navigateur | fait |
+| 3. Web, certificat, fichiers `.well-known` | HTTP GET (une requête par URL connue) | Worker `workers/surface-api` | fait |
 | 4. Rapport (partage, export, lien vers le configurateur) | — | navigateur | en partie (partage par URL) |
+
+Le certificat **servi** n'est pas lisible depuis un Worker (fetch n'expose pas la chaîne TLS) : l'outil utilise le
+dernier certificat émis pour le domaine dans les journaux CT, et signale une erreur TLS si la connexion HTTPS échoue.
 
 ## Inventaire des signaux
 
@@ -84,5 +87,6 @@ i information (pas de points).
 
 Chaque contrôle échoué retire des points selon sa gravité : C −40, É −20, M −10, F −3. Un avertissement compte pour la
 moitié. La note de chaque catégorie part de 100, avec un plancher à 0. La note globale est une moyenne pondérée des
-catégories disponibles (DNS 30, E-mail 40, Web 30 ; une catégorie non analysée n'est pas comptée). Lettres :
+catégories disponibles (DNS 25, E-mail 30, Exposition 20, Web 25 ; une catégorie non analysée, par exemple si l'API est
+injoignable, n'est pas comptée et le rapport le signale). Lettres :
 A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40, E ≥ 20, F en dessous. Une alerte critique plafonne la note globale à 59 (C au mieux).

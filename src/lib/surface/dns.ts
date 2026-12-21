@@ -9,6 +9,8 @@ export interface DnsContext {
   zone: string;
   apexA: string[];
   apexTxt: string[];
+  /** Domaines d'AC autorisés par la CAA (null : pas de CAA). */
+  caaIssuers: string[] | null;
 }
 
 const uniq = <V>(a: V[]) => [...new Set(a)];
@@ -133,6 +135,7 @@ export async function dnsChecks(r: Resolver, domain: string): Promise<{ findings
 
   /* --- CAA : premier ensemble trouvé en remontant l'arbre (RFC 8659) --- */
   let caa: { name: string; recs: ReturnType<typeof parseCaa>[] } | null = null;
+  let caaIssuers: string[] | null = null;
   const labels = domain.split(".");
   for (let i = 0; i < labels.length - 1 && !caa; i++) {
     const name = labels.slice(i).join(".");
@@ -149,6 +152,7 @@ export async function dnsChecks(r: Resolver, domain: string): Promise<{ findings
   } else {
     const recs = caa.recs.filter((x): x is NonNullable<typeof x> => !!x);
     const issuers = uniq(recs.filter((x) => x.tag === "issue" || x.tag === "issuewild").map((x) => x.value.split(";")[0].trim() || ";"));
+    caaIssuers = issuers.filter((x) => x !== ";");
     inv.push({ label: T("AC autorisées (CAA)", "Authorised CAs (CAA)"), values: issuers.map((x) => (x === ";" ? "∅" : x)) });
     f.push({ id: "dns.caa", cat: "dns", status: "pass", sev: "M", title: T("Autorités de certification restreintes (CAA)", "Certificate authorities restricted (CAA)"), evidence: recs.map((x) => `${caa!.name}. CAA ${x.flags} ${x.tag} "${x.value}"`) });
     if (!recs.some((x) => x.tag === "iodef")) {
@@ -211,5 +215,5 @@ export async function dnsChecks(r: Resolver, domain: string): Promise<{ findings
     });
   }
 
-  return { findings: f, inventory: inv, ctx: { zone, apexA: apexIps, apexTxt } };
+  return { findings: f, inventory: inv, ctx: { zone, apexA: apexIps, apexTxt, caaIssuers } };
 }

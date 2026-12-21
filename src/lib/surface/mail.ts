@@ -38,7 +38,7 @@ async function walkSpf(r: Resolver, spf: Spf, depth: number, seen: Set<string>, 
   }
 }
 
-export async function mailChecks(r: Resolver, domain: string, apexTxt: string[]): Promise<{ findings: Finding[]; inventory: InventoryItem[] }> {
+export async function mailChecks(r: Resolver, domain: string, apexTxt: string[]): Promise<{ findings: Finding[]; inventory: InventoryItem[]; mtaSts: boolean }> {
   const f: Finding[] = [];
   const inv: InventoryItem[] = [];
   const org = orgDomain(domain);
@@ -303,7 +303,7 @@ export async function mailChecks(r: Resolver, domain: string, apexTxt: string[])
     });
   }
 
-  if (!hasMail) return { findings: f, inventory: inv };
+  if (!hasMail) return { findings: f, inventory: inv, mtaSts: false };
 
   /* --- DKIM : sonde de sélecteurs courants --- */
   const dk = await Promise.all(
@@ -391,5 +391,5 @@ export async function mailChecks(r: Resolver, domain: string, apexTxt: string[])
   const bimiRec = bimi.answers.map((x) => txtData(x.data)).find((t) => /^v=BIMI1/i.test(t));
   if (bimiRec) inv.push({ label: T("BIMI", "BIMI"), values: [bimiRec] });
 
-  return { findings: f, inventory: inv };
+  return { findings: f, inventory: inv, mtaSts: !!stsRec };
 }

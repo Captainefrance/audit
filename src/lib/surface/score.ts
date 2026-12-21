@@ -2,7 +2,7 @@
 import type { Category, Finding, Severity } from "./types";
 
 const PENALTY: Record<Severity, number> = { C: 40, H: 20, M: 10, L: 3, I: 0 };
-export const WEIGHTS: Record<Category, number> = { dns: 30, mail: 40, web: 30 };
+export const WEIGHTS: Record<Category, number> = { dns: 25, mail: 30, web: 25, exposure: 20 };
 export const SEV_ORDER: Severity[] = ["C", "H", "M", "L", "I"];
 
 export function penalty(f: Finding): number {

@@ -124,6 +124,8 @@ function progress(T: SurfaceUi): HTMLElement {
     h("ol", {},
       h("li", { "data-phase": "dns" }, T.phaseDns),
       h("li", { "data-phase": "mail" }, T.phaseMail),
+      h("li", { "data-phase": "sub" }, T.phaseSub),
+      h("li", { "data-phase": "web" }, T.phaseWeb),
     ),
     h("p", { class: "srf-count", "data-count": "" }),
   );
@@ -137,9 +139,10 @@ function markPhase(out: HTMLElement, p: Phase, q: number, T: SurfaceUi) {
   if (c) c.textContent = fmt(T.queries, { n: q });
 }
 
-const CATS: { id: Category; key: "catDns" | "catMail" | "catWeb" }[] = [
+const CATS: { id: Category; key: "catDns" | "catMail" | "catWeb" | "catExposure" }[] = [
   { id: "dns", key: "catDns" },
   { id: "mail", key: "catMail" },
+  { id: "exposure", key: "catExposure" },
   { id: "web", key: "catWeb" },
 ];
 
@@ -158,13 +161,14 @@ function render(rep: Report, T: SurfaceUi, lang: Lang): DocumentFragment {
       h("h2", { tabindex: "-1" }, rep.domain),
       h("p", { class: "srf-meta" }, fmt(T.queries, { n: rep.queries }), rep.errors ? ` · ${fmt(T.partial, { n: rep.errors })}` : ""),
       capped ? h("p", { class: "srf-capped" }, T.capped) : null,
+      rep.unavailable.length ? h("p", { class: "srf-capped", "data-api-down": "" }, fmt(T.apiDown, { cats: rep.unavailable.map((c) => T[CATS.find((x) => x.id === c)!.key]).join(", ") })) : null,
       h("ul", { class: "srf-cats" },
         ...CATS.map((c) => {
           const v = byCat[c.id];
           return h("li", { "data-empty": v === undefined ? "" : "false" },
             h("span", {}, T[c.key]),
             h("span", { class: "srf-bar", "aria-hidden": "true" }, h("i", { style: `width:${v ?? 0}%`, "data-grade": v === undefined ? "" : grade(v) })),
-            h("b", {}, v === undefined ? T.soon : `${v}`),
+            h("b", {}, v === undefined ? T.unavailable : `${v}`),
           );
         }),
       ),
@@ -190,7 +194,7 @@ function render(rep: Report, T: SurfaceUi, lang: Lang): DocumentFragment {
   // Inventaire.
   if (rep.inventory.length) {
     frag.append(h("h3", { class: "srf-h" }, T.inventory));
-    frag.append(h("dl", { class: "srf-inv" }, ...rep.inventory.flatMap((it) => [h("dt", {}, it.label[lang]), h("dd", {}, ...it.values.map((v) => h("code", {}, v)))])));
+    frag.append(h("dl", { class: "srf-inv" }, ...rep.inventory.flatMap((it) => [h("dt", {}, it.label[lang]), h("dd", {}, ...it.values.map((v) => h("code", {}, typeof v === "string" ? v : v[lang])))])));
   }
   return frag;
 }

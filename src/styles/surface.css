@@ -231,6 +231,9 @@
 .srf-capped {
   color: var(--srf-ko);
 }
+.srf-capped[data-api-down] {
+  color: var(--srf-warn);
+}
 .srf-cats {
   display: grid;
   gap: 0.4rem;
@@ -238,7 +241,7 @@
 }
 .srf-cats li {
   display: grid;
-  grid-template-columns: 7rem 1fr 3.5rem;
+  grid-template-columns: 7rem 1fr minmax(3rem, auto);
   align-items: center;
   gap: 0.75rem;
   font-size: 0.9rem;
@@ -482,7 +485,7 @@
     margin-top: 0;
   }
   .srf-cats li {
-    grid-template-columns: 6rem 1fr 3rem;
+    grid-template-columns: 6rem 1fr minmax(2.5rem, auto);
   }
   .srf-badge {
     min-width: 0;

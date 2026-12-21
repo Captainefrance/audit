@@ -1,0 +1,13 @@
+{
+  // API de l'audit passif de surface (https://api.audit-hq.dev). Déploiement : voir README.md de ce dossier.
+  "name": "audit-surface-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "api.audit-hq.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "observability": { "enabled": false },
+  "vars": { "ALLOWED_ORIGINS": "https://audit-hq.dev" },
+  // Limite de débit par adresse IP (binding Rate Limiting de Workers : période de 10 ou 60 s).
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "4201", "simple": { "limit": 12, "period": 60 } }]
+}
