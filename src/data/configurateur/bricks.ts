@@ -41,7 +41,7 @@ export const BRICKS: readonly BrickDef[] = [
     hosting: ["onprem", "managed"],
     examples: ["Stormshield", "Fortinet", "Palo Alto Networks", "pfSense"],
     levels: [
-      L("Box ou UTM d'entrée de gamme", "Filtrage de base, règles larges, peu de visibilité.", { capex: { perSite: [800, 2500] }, opex: { perSite: [200, 600] }, fte: 0.05 }),
+      L("UTM d'entrée de gamme", "Filtrage de base, règles larges, peu de visibilité. Une box opérateur seule ne compte pas : elle traduit les adresses, elle ne filtre pas.", { capex: { perSite: [800, 2500] }, opex: { perSite: [200, 600] }, fte: 0.05 }),
       L("Pare-feu nouvelle génération", "Filtrage par application et par utilisateur, mises à jour de signatures.", { capex: { perSite: [5000, 15000] }, opex: { perSite: [1500, 5000] }, fte: 0.15 }),
       L("NGFW + IPS + inspection TLS", "Détecte et bloque les intrusions, y compris dans le trafic chiffré.", { capex: { perSite: [20000, 60000] }, opex: { perSite: [6000, 18000] }, fte: 0.3 }),
     ],
@@ -56,9 +56,9 @@ export const BRICKS: readonly BrickDef[] = [
     hosting: ["cloud"],
     examples: ["Vade", "Proofpoint", "Microsoft Defender for Office 365"],
     levels: [
-      L("Antispam inclus", "Le filtrage fourni avec la messagerie, sans réglage.", { opex: { perUser: [0, 3] } }),
+      L("Antispam inclus, domaine authentifié", "Le filtrage fourni avec la messagerie ; SPF, DKIM et DMARC publiés dans le DNS (gratuit) pour qu'on ne puisse pas usurper votre domaine.", { opex: { perUser: [0, 3] } }),
       L("Passerelle avancée", "Analyse des liens au clic et des pièces jointes en bac à sable.", { opex: { perUser: [10, 25] }, fte: 0.05 }),
-      L("Anti-hameçonnage + DMARC appliqué", "Détection de l'usurpation, domaine protégé, signalement en un clic.", { opex: { perUser: [25, 45] }, fte: 0.1 }),
+      L("Anti-hameçonnage avancé", "Détection de l'usurpation d'identité et des domaines sosies, signalement en un clic.", { opex: { perUser: [25, 45] }, fte: 0.1 }),
     ],
   },
   {
@@ -116,8 +116,8 @@ export const BRICKS: readonly BrickDef[] = [
     weight: 1,
     redundancy: true,
     levels: [
-      L("Une box par site", "Lien unique grand public.", { opex: { perSite: [600, 1500] } }),
-      L("Fibre pro + secours 4G/5G", "Engagement de rétablissement, bascule automatique.", { opex: { perSite: [3000, 8000] }, fte: 0.03 }),
+      L("Une box par site", "Lien unique grand public. Entre sites, au mieux un VPN monté sur la box.", { opex: { perSite: [600, 1500] } }),
+      L("Fibre pro + secours 4G/5G, VPN entre sites", "Engagement de rétablissement, bascule automatique, sites reliés par des tunnels chiffrés (IPsec) montés sur les pare-feu.", { opex: { perSite: [3000, 8000] }, fte: 0.03 }),
       L("SD-WAN multi-opérateur", "Plusieurs liens pilotés, trafic chiffré entre sites.", { capex: { perSite: [2000, 6000] }, opex: { perSite: [8000, 20000] }, fte: 0.1 }),
     ],
   },
@@ -169,7 +169,7 @@ export const BRICKS: readonly BrickDef[] = [
     role: { fr: "Décide quel équipement a le droit de se brancher, et où." },
     weight: 1,
     levels: [
-      L("Ports inutilisés coupés", "Prises réseau désactivées par défaut, équipements connus listés.", { opex: { perUser: [2, 5] }, fte: 0.03 }),
+      L("Ports inutilisés coupés", "Prises réseau désactivées par défaut, équipements connus listés. De la configuration, sans licence.", { fte: 0.05 }),
       L("Authentification 802.1X", "Seuls les équipements connus accèdent au réseau.", { capex: { fixed: [5000, 15000] }, opex: { perUser: [8, 20] }, fte: 0.1 }),
       L("NAC + conformité du poste", "Un poste non à jour est mis en quarantaine.", { opex: { perUser: [15, 35] }, fte: 0.2 }),
     ],
@@ -508,7 +508,7 @@ export const BRICKS: readonly BrickDef[] = [
     short: { fr: "Détection OT" },
     role: { fr: "Voir ce qui se passe sur les automates, sans perturber la production." },
     weight: 2,
-    examples: ["Nozomi Networks", "Claroty", "Sentryo (Cisco Cyber Vision)"],
+    examples: ["Nozomi Networks", "Claroty", "Cisco Cyber Vision"],
     levels: [
       L("Inventaire des automates", "On sait quels équipements tournent et dans quelle version.", { fte: 0.05 }),
       L("Sonde passive des protocoles industriels", "Commandes anormales et nouveaux équipements repérés.", { capex: { perSite: [15000, 40000] }, opex: { perSite: [3000, 8000] }, fte: 0.15 }),

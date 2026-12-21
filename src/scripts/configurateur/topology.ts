@@ -461,7 +461,8 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
       const ends = shown.has(f.path[0]) && shown.has(f.path[f.path.length - 1]);
       const req = (f.requires ?? []).every((id) => shown.has(id));
       const unl = (f.unless ?? []).every((id) => !shown.has(id));
-      el.classList.toggle("is-off", !(ends && req && unl));
+      const lvl = Object.entries(f.minLevel ?? {}).every(([b, l]) => cfg.bricks[b].level >= l);
+      el.classList.toggle("is-off", !(ends && req && unl && lvl));
       setD(el, routePath(ctx, f.path).map((seg) => roundedD(seg)).join(" "));
     }
 

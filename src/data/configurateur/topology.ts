@@ -7,10 +7,14 @@
  * où il se range (`slot`), pas où il est.
  */
 import type { LinkType } from "../architecture";
-import type { Txt } from "../../lib/configurateur/types";
+import type { Level, Txt } from "../../lib/configurateur/types";
 
-/** Bandes horizontales du haut du schéma, de l'extérieur vers le cœur du réseau. */
-export type BandId = "top" | "edge" | "perim" | "core";
+/**
+ * Bandes horizontales du haut du schéma, de l'extérieur vers le cœur du réseau.
+ * `up` : services en amont du lien d'accès (anti-DDoS de l'opérateur, passerelle mail cloud) et
+ * briques hébergées dans le cloud (voir `cloudX`).
+ */
+export type BandId = "top" | "up" | "edge" | "perim" | "core";
 export type ZoneId = "users" | "servers" | "dmz" | "admin" | "data" | "ot";
 
 export type Slot =
@@ -31,6 +35,8 @@ export interface TopoNode {
   simOnly?: boolean;
   /** Briques affichées en pastilles sur ce nœud. */
   badges?: readonly string[];
+  /** Brique hébergée dans le cloud : le nœud quitte sa zone pour la bande `up`, à cette abscisse. */
+  cloudX?: number;
 }
 
 /** Ordre de déclaration = ordre d'empilement dans une zone ou dans la colonne de droite. */
@@ -41,9 +47,9 @@ export const NODES: readonly TopoNode[] = [
   { id: "attacker", label: { fr: "Attaquant" }, slot: { band: "top", x: 1040 }, w: 120, kind: "attacker", simOnly: true },
   { id: "remoteUsers", label: { fr: "Télétravailleurs" }, slot: { band: "top", x: 130 }, kind: "host" },
   { id: "branches", label: { fr: "Autres sites" }, slot: { band: "top", x: 306 }, w: 120, kind: "host" },
-  { id: "mailsec", brick: "mailsec", slot: { band: "edge", x: 320 } },
+  { id: "ddos", brick: "ddos", slot: { band: "up", x: 500 } },
+  { id: "mailsec", brick: "mailsec", slot: { band: "up", x: 690 } },
   { id: "wan", brick: "wan", slot: { band: "edge", x: 500 } },
-  { id: "ddos", brick: "ddos", slot: { band: "edge", x: 680 } },
   { id: "remote", brick: "remote", slot: { band: "perim", x: 130 } },
   { id: "webfilter", brick: "webfilter", slot: { band: "perim", x: 320 } },
   { id: "firewall", brick: "firewall", slot: { band: "perim", x: 500 } },
@@ -52,11 +58,11 @@ export const NODES: readonly TopoNode[] = [
   { id: "switch", brick: "switch", slot: { band: "core", x: 500 }, badges: ["nac"] },
   { id: "wifi", brick: "wifi", slot: { zone: "users" } },
   { id: "postes", label: { fr: "Postes de travail" }, slot: { zone: "users" }, kind: "host", badges: ["edr", "patch", "mdm"] },
-  { id: "idp", brick: "idp", slot: { zone: "servers" }, badges: ["mfa"] },
-  { id: "compute", brick: "compute", slot: { zone: "servers" }, badges: ["hardening"] },
+  { id: "idp", brick: "idp", slot: { zone: "servers" }, badges: ["mfa"], cloudX: 870 },
+  { id: "compute", brick: "compute", slot: { zone: "servers" }, badges: ["hardening"], cloudX: 1050 },
   { id: "dmz", label: { fr: "Services exposés" }, slot: { zone: "dmz" }, w: 128, kind: "host" },
   { id: "bastion", brick: "bastion", slot: { zone: "admin" }, w: 120 },
-  { id: "backup", brick: "backup", slot: { zone: "data" }, badges: ["encryption", "dlp"] },
+  { id: "backup", brick: "backup", slot: { zone: "data" }, badges: ["encryption", "dlp"], cloudX: 1230 },
   { id: "otgw", brick: "otSeg", slot: { zone: "ot" } },
   { id: "plc", label: { fr: "Automates" }, slot: { zone: "ot" }, w: 132, kind: "host", badges: ["otMon"] },
   { id: "logs", brick: "logs", slot: { side: true }, w: 120 },
@@ -96,18 +102,22 @@ export interface FlowDef {
   requires?: readonly string[];
   /** Flux affiché seulement si ces nœuds sont absents (chemin de repli dangereux). */
   unless?: readonly string[];
+  /** Flux affiché seulement si ces briques atteignent ce niveau. */
+  minLevel?: Readonly<Record<string, Level>>;
   /** Flux à risque (mis en évidence). */
   risky?: boolean;
   label: Txt;
 }
 
 export const FLOWS: readonly FlowDef[] = [
-  { id: "web", type: "flux", path: ["postes", "switch", "firewall", "webfilter", "wan", "internet"], label: { fr: "Navigation web" } },
-  { id: "mail", type: "flux", path: ["internet", "wan", "mailsec", "firewall", "switch", "compute"], label: { fr: "Messagerie entrante" } },
-  { id: "exposed", type: "flux", path: ["internet", "ddos", "waf", "dmz"], label: { fr: "Accès aux services exposés" } },
+  { id: "web", type: "flux", path: ["postes", "switch", "firewall", "webfilter", "wan", "ddos", "internet"], label: { fr: "Navigation web" } },
+  { id: "mail", type: "flux", path: ["internet", "mailsec", "cloudApps"], requires: ["cloudApps"], label: { fr: "Messagerie entrante, filtrée avant la boîte en ligne" } },
+  { id: "mail-onprem", type: "flux", path: ["internet", "mailsec", "ddos", "wan", "firewall", "switch", "compute"], unless: ["cloudApps"], label: { fr: "Messagerie entrante vers le serveur interne" } },
+  { id: "exposed", type: "flux", path: ["internet", "ddos", "wan", "firewall", "waf", "dmz"], label: { fr: "Accès aux services exposés, par le pare-feu" } },
   { id: "sites", type: "flux", path: ["branches", "wan", "firewall"], label: { fr: "Liaison entre les sites" } },
   { id: "remote", type: "flux", path: ["remoteUsers", "remote", "firewall", "switch", "compute"], requires: ["remote"], label: { fr: "Télétravail" } },
   { id: "wifi", type: "flux", path: ["wifi", "switch"], label: { fr: "Wi-Fi" } },
+  { id: "wifi-guest", type: "flux", path: ["wifi", "firewall", "wan", "ddos", "internet"], minLevel: { wifi: 2 }, label: { fr: "Wi-Fi invités, isolé, sortie directe vers Internet" } },
   { id: "saas", type: "flux", path: ["internet", "cloudApps"], label: { fr: "Accès aux applications en ligne" } },
   { id: "saas-remote", type: "flux", path: ["remoteUsers", "cloudApps"], label: { fr: "Applications en ligne depuis le domicile" } },
   { id: "iaas", type: "flux", path: ["internet", "iaas"], label: { fr: "Services hébergés dans le cloud" } },
@@ -117,9 +127,13 @@ export const FLOWS: readonly FlowDef[] = [
   { id: "auth-users", type: "authentification", path: ["postes", "idp"], label: { fr: "Connexion des utilisateurs" } },
   { id: "auth-remote", type: "authentification", path: ["remote", "idp"], label: { fr: "Connexion à distance" } },
   { id: "admin", type: "administration", path: ["bastion", "compute"], label: { fr: "Administration via le bastion" } },
+  { id: "admin-access", type: "administration", path: ["postes", "bastion"], label: { fr: "Connexion des administrateurs au bastion" } },
+  { id: "admin-net", type: "administration", path: ["bastion", "switch"], label: { fr: "Administration des équipements réseau via le bastion" } },
   { id: "admin-direct", type: "administration", path: ["postes", "compute"], unless: ["bastion"], risky: true, label: { fr: "Administration directe depuis les postes" } },
   { id: "logs-fw", type: "supervision", path: ["firewall", "logs"], label: { fr: "Journaux du pare-feu" } },
   { id: "logs-srv", type: "supervision", path: ["compute", "logs"], label: { fr: "Journaux des serveurs" } },
+  { id: "logs-idp", type: "supervision", path: ["idp", "logs"], label: { fr: "Journaux de l'annuaire (connexions, comptes d'administration)" } },
+  { id: "logs-remote", type: "supervision", path: ["remote", "logs"], label: { fr: "Journaux de l'accès distant" } },
   { id: "logs-siem", type: "supervision", path: ["logs", "siem"], label: { fr: "Collecte vers le SIEM" } },
   { id: "siem-soc", type: "supervision", path: ["siem", "soc"], label: { fr: "Alertes vers le SOC" } },
   { id: "ndr-siem", type: "supervision", path: ["ndr", "siem"], label: { fr: "Détections réseau" } },

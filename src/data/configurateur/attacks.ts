@@ -162,8 +162,8 @@ export const SCENARIOS: readonly Scenario[] = [
       {
         id: "fraud", at: "postes",
         title: { fr: "Faux changement de RIB" },
-        passed: { fr: "Depuis la vraie boîte, il envoie au fournisseur un « nouveau RIB »." },
-        blockers: [D("Les règles de fuite de données bloquent l'envoi de coordonnées bancaires modifiées.", ["dlp", 3])],
+        passed: { fr: "Il connaît les échanges avec un fournisseur : depuis un domaine sosie, il envoie à la comptabilité un « nouveau RIB » pour la prochaine facture." },
+        blockers: [D("La comptabilité applique la procédure : tout changement de RIB est confirmé par un appel au numéro déjà connu du fournisseur.", ["awareness", 2])],
       },
     ],
     impact: { fr: "Un paiement fournisseur part sur le compte de l'attaquant. Rarement récupérable après 48 heures." },
@@ -201,7 +201,7 @@ export const SCENARIOS: readonly Scenario[] = [
         id: "pivot", at: "compute",
         title: { fr: "Rebond vers le réseau interne" },
         passed: { fr: "Le serveur exposé peut joindre les serveurs internes : l'attaquant s'y propage." },
-        blockers: [D("La DMZ est isolée : le serveur exposé ne joint pas le réseau interne.", ["segmentation", 2])],
+        blockers: [D("Le pare-feu isole la DMZ : le serveur exposé ne joint pas le réseau interne.", ["firewall", 2], ["segmentation", 2])],
         detectors: [D("La détection réseau repère le balayage interne.", ["ndr", 2])],
       },
       {
@@ -228,7 +228,7 @@ export const SCENARIOS: readonly Scenario[] = [
     id: "supplier",
     title: { fr: "Prestataire compromis" },
     summary: { fr: "Les accès d'un prestataire d'infogérance sont volés chez lui ; l'attaquant entre avec ses droits d'administration." },
-    basedOn: { fr: "l'attaque de la chaîne d'approvisionnement Kaseya VSA (2021) et les alertes de l'ANSSI sur les prestataires" },
+    basedOn: { fr: "les compromissions d'infogérants pour atteindre leurs clients (campagne APT10 « Cloud Hopper ») et les alertes de l'ANSSI sur les prestataires" },
     steps: [
       {
         id: "steal", at: "remoteUsers",
