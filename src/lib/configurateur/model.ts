@@ -94,7 +94,7 @@ export function normalize(raw: unknown): Config | null {
     const s = c.bricks?.[b.id];
     const level = s && [0, 1, 2, 3].includes(s.level) ? s.level : 0;
     const out: BrickState = { level };
-    if (b.redundancy) out.red = s?.red && s.red in REDUNDANCY ? s.red : "single";
+    if (b.redundancy) out.red = s?.red && Object.hasOwn(REDUNDANCY, s.red) ? s.red : "single";
     if (b.hosting) out.host = s?.host && b.hosting.includes(s.host) ? s.host : b.hosting[0];
     bricks[b.id] = out;
   }

@@ -97,7 +97,7 @@ const radii = [1, 0.82, 0.64, 0.46].map((k) => k * R);
             ))
         }
       </div>
-      <script type="application/json" data-home-feed-data set:html={JSON.stringify(feed)} />
+      <script type="application/json" data-home-feed-data set:html={JSON.stringify(feed).replace(/</g, "\\u003c")} />
     </div>
     <div class="home-door-txt">
       <h2>{t(lang, "nav.labo")}</h2>
