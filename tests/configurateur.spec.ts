@@ -75,3 +75,16 @@ test("la version anglaise est traduite", async ({ page }) => {
   await expect(page.locator(".cfg-panel")).not.toContainText("en place");
   expect(errors).toEqual([]);
 });
+
+test("sur petit écran, le détail d'une brique s'ouvre en tiroir et se referme", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "tiroir réservé aux écrans de moins de 1 200 px");
+  await open(page);
+  const brick = page.locator('.cfg-node[data-brick="firewall"]').first();
+  await brick.click();
+  const panel = page.locator("[data-panel]");
+  await expect(panel).toHaveAttribute("data-sheet", "");
+  await expect(panel.locator(".cfg-levels")).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(panel).not.toHaveAttribute("data-sheet", "");
+  await expect(brick).toBeFocused();
+});

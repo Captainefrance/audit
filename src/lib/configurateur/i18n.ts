@@ -94,6 +94,7 @@ const fr = {
   attacker_advanced: "très organisé",
   // panneau
   back: "Retour",
+  sheetClose: "Fermer le détail",
   overview: "Votre infrastructure",
   company: "Entreprise et risque",
   companySummary: "{u} utilisateur{u||s} · {s} site{s||s} · {sector}",
@@ -414,6 +415,7 @@ const en: UiDict = {
   attacker_targeted: "targeted",
   attacker_advanced: "highly organised",
   back: "Back",
+  sheetClose: "Close details",
   overview: "Your infrastructure",
   company: "Company and risk",
   companySummary: "{u} user{u||s} · {s} site{s||s} · {sector}",

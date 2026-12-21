@@ -23,7 +23,7 @@
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
   --shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 14px -6px rgb(15 23 42 / 0.12);
 
-  /* Pleine largeur dans le gabarit du site (sans transform : le tiroir mobile est en position fixe). */
+  /* Pleine largeur dans le gabarit du site (sans transform : le tiroir des petits écrans est en position fixe). */
   width: min(1440px, calc(100vw - 32px));
   margin-left: calc(50% - min(720px, 50vw - 16px));
   color: var(--c-text);
@@ -37,6 +37,7 @@
 :where(.cfg) input,
 :where(.cfg) select { font: inherit; color: inherit; }
 .cfg :focus-visible { outline: 2px solid var(--c-accent-2); outline-offset: 2px; }
+.cfg-sheet-spacer[hidden], .cfg-sheet-backdrop[hidden] { display: none; }
 .cfg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .cfg-noscript { margin-top: 1rem; padding: 12px 14px; border-radius: 10px; background: var(--c-warn-soft); color: var(--c-warn); }
 
@@ -811,6 +812,27 @@
   .cfg-map { min-width: 0; }
   .cfg-hud-foot { flex-wrap: wrap; }
   .cfg-panel { margin-top: 12px; border: 1px solid var(--c-line); border-radius: 14px; overflow: visible; }
+  /* Détail d'une couche ou d'une brique : tiroir en bas d'écran, au-dessus du schéma. */
+  .cfg-panel[data-sheet] {
+    position: fixed;
+    z-index: 55;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: min(72dvh, 640px);
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-width: 1px 0 0;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -18px 40px -20px rgb(15 27 45 / 0.45);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .cfg-sheet-spacer { margin-top: 12px; }
+  .cfg-sheet-backdrop { position: fixed; inset: 0; z-index: 54; background: rgb(15 27 45 / 0.18); }
+  .cfg-sheet-grip { position: sticky; top: 0; z-index: 2; display: grid; place-items: center; width: 100%; height: 28px; border: 0; background: var(--c-surface); cursor: grab; touch-action: none; }
+  .cfg-sheet-grip span { width: 44px; height: 5px; border-radius: 999px; background: var(--c-line-2); }
+  .cfg-panel[data-sheet] .cfg-view { padding-top: 4px; }
   .cfg-modes { order: 3; }
   /* Vue réseau : le schéma tient dans l'écran ; on pince pour zoomer. */
   .cfg-pane--network { overflow: hidden; touch-action: pan-y; padding-top: 44px; min-height: 0; }
@@ -995,4 +1017,19 @@
   .cfg-rep-value { margin: 2px 0; font-size: 15pt; font-weight: 700; }
   .cfg-rep-sub { margin: 0; font-size: 8.5pt; color: #64748b; font-weight: 400; }
   .cfg-rep-note { margin-top: 12px; font-size: 8pt; color: #64748b; word-break: break-all; }
+}
+
+/* ---------------------------------------------------------------- écrans tactiles : cibles d'au moins 44 px */
+@media (pointer: coarse) {
+  .cfg-preset { height: 44px; }
+  .cfg-preset select { min-height: 40px; }
+  .cfg-modes button { min-height: 40px; }
+  .cfg-icon { width: 44px; height: 44px; }
+  .cfg-viewswitch button { min-height: 38px; }
+  .cfg-viewswitch .cfg-fs { width: 40px; }
+  .cfg-pin,
+  .cfg-issues-btn { height: 40px; }
+  .cfg-tour-skip,
+  .cfg-tour-next { min-height: 44px; }
+  .cfg-tour-skip { padding: 4px 12px 4px 0; }
 }

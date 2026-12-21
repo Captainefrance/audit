@@ -137,6 +137,10 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   const undoBtn = q<HTMLButtonElement>("[data-undo]");
   const redoBtn = q<HTMLButtonElement>("[data-redo]");
   const announce = q("[data-announce]");
+  const sheetSpacer = q("[data-sheet-spacer]");
+  const sheetBackdrop = q("[data-sheet-backdrop]");
+  /** Sous 1 200 px, le panneau est sous le schéma : le détail d'une couche ou d'une brique s'ouvre en tiroir. */
+  const narrow = matchMedia("(max-width: 1199px)");
 
   // Lien de partage (#cfg=…) : il remplace la configuration en cours, puis disparaît de l'URL.
   const shared = decodeConfig(location.hash);
@@ -780,12 +784,92 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     syncRun();
   }
 
+  // ---------------------------------------------------------------- tiroir (petits écrans)
+
+  let sheetOpen = false;
+  /** Élément qui a ouvert le tiroir : le focus y revient à la fermeture. */
+  let sheetOrigin: HTMLElement | null = null;
+  const wantsSheet = () => narrow.matches && (view.kind === "brick" || view.kind === "cat");
+
+  function syncSheet() {
+    const want = wantsSheet();
+    if (want === sheetOpen) return;
+    sheetOpen = want;
+    if (want) {
+      const a = document.activeElement as HTMLElement | null;
+      sheetOrigin = a && root.contains(a) && !panel.contains(a) ? a : null;
+      // Le panneau quitte le flux : une cale garde sa hauteur pour que la page ne saute pas.
+      sheetSpacer.style.height = `${panel.offsetHeight}px`;
+      sheetSpacer.hidden = false;
+      sheetBackdrop.hidden = false;
+      panel.setAttribute("data-sheet", "");
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-label", T.sheetClose);
+      if (motion) panel.animate([{ transform: "translateY(100%)" }, { transform: "none" }], { duration: 280, easing: "cubic-bezier(.2,.7,.3,1)" });
+      // La brique touchée reste visible au-dessus du tiroir, pour voir l'effet du choix.
+      requestAnimationFrame(() => {
+        const o = sheetOrigin?.getBoundingClientRect();
+        if (!o) return;
+        const limit = innerHeight - panel.offsetHeight - 16;
+        if (o.bottom > limit) scrollBy({ top: Math.min(o.bottom - limit, o.top - 90), behavior: motion ? "smooth" : "auto" });
+      });
+    } else {
+      panel.removeAttribute("data-sheet");
+      panel.removeAttribute("role");
+      panel.removeAttribute("aria-label");
+      panel.style.transform = "";
+      sheetSpacer.hidden = true;
+      sheetBackdrop.hidden = true;
+      if (sheetOrigin?.isConnected) sheetOrigin.focus({ preventScroll: true });
+      sheetOrigin = null;
+    }
+  }
+  /** Ferme le tiroir : retour à l'aperçu, quel que soit le chemin parcouru. */
+  function closeSheet() {
+    if (!sheetOpen) return;
+    viewStack.length = 0;
+    const from = view;
+    view = { kind: "home" };
+    renderPanel("none", from);
+    paintCanvas(cfg);
+    syncRun();
+  }
+  sheetBackdrop.addEventListener("click", closeSheet, { signal });
+  narrow.addEventListener("change", () => renderPanel("none"), { signal });
+  // Glisser la poignée vers le bas ferme le tiroir.
+  panel.addEventListener("pointerdown", (e) => {
+    if (!sheetOpen || !(e.target as HTMLElement).closest(".cfg-sheet-grip")) return;
+    const y0 = e.clientY;
+    let dy = 0;
+    const id = e.pointerId;
+    (e.target as HTMLElement).setPointerCapture(id);
+    const moveH = (ev: PointerEvent) => { dy = Math.max(0, ev.clientY - y0); panel.style.transform = `translateY(${dy}px)`; };
+    const upH = () => {
+      panel.removeEventListener("pointermove", moveH);
+      panel.removeEventListener("pointerup", upH);
+      panel.removeEventListener("pointercancel", upH);
+      if (dy > 80) closeSheet();
+      else panel.style.transform = "";
+    };
+    panel.addEventListener("pointermove", moveH, { signal });
+    panel.addEventListener("pointerup", upH, { signal });
+    panel.addEventListener("pointercancel", upH, { signal });
+  }, { signal });
+
   function renderPanel(dir: "forward" | "back" | "none", from?: View) {
     const active = document.activeElement as HTMLElement | null;
     const focusKey = panel.contains(active) ? active?.dataset.key : undefined;
     const scroll = panel.scrollTop;
     const content = el("div", { class: "cfg-view", "data-view": view.kind }, renderView());
-    panel.replaceChildren(content);
+    const wasOpen = sheetOpen;
+    syncSheet();
+    const justClosed = wasOpen && !sheetOpen;
+    const grip = sheetOpen
+      ? el("button", { type: "button", class: "cfg-sheet-grip", "aria-label": T.sheetClose, title: T.sheetClose, onclick: closeSheet }, el("span", { "aria-hidden": "true" }))
+      : null;
+    panel.replaceChildren(...(grip ? [grip, content] : [content]));
+    // Tiroir refermé : le focus est déjà revenu sur la brique d'origine.
+    if (justClosed) return;
 
     if (dir === "none") {
       panel.scrollTop = scroll;
@@ -1953,6 +2037,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     } else if (mod && !typing && e.key.toLowerCase() === "y") {
       e.preventDefault();
       redo();
+    } else if (e.key === "Escape" && sheetOpen) {
+      e.preventDefault();
+      closeSheet();
     } else if (e.key === "Escape" && view.kind !== "home" && view.kind !== "sim" && view.kind !== "analyze" && root.contains(t)) {
       e.preventDefault();
       if (viewStack.length) back(); else up();
