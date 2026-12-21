@@ -29,3 +29,4 @@ playwright-report/
 
 # Worker de l API de surface
 workers/surface-api/.test-build/
+workers/surface-api/.wrangler/
