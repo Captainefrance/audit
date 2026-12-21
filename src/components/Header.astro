@@ -1,6 +1,7 @@
 ---
 import LanguageSwitcher from "./LanguageSwitcher.astro";
 import { architectureLive } from "../lib/architecture";
+import { UI as DIR_UI } from "../data/annuaire/taxonomy";
 import { localePath, splitLocale, t, type Lang } from "../i18n";
 
 interface Props {
@@ -15,6 +16,7 @@ const navItems = [
   ...((await architectureLive()) ? [{ path: "/architecture", label: t(lang, "nav.architecture") }] : []),
   { path: "/configurateur", label: t(lang, "nav.configurator") },
   { path: "/labo", label: t(lang, "nav.labo") },
+  { path: "/outils/annuaire", label: DIR_UI.nav[lang] },
   { path: "/a-propos", label: t(lang, "nav.about") },
 ];
 

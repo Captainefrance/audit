@@ -1,0 +1,181 @@
+---
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { format, getLangStaticPaths, type Lang } from "../../../i18n";
+import { ESSENTIALS, TOOLS } from "../../../data/annuaire";
+import { CATEGORIES, INTERFACES, LEVELS, LICENSES, PLATFORMS, POSTURES, SYNONYMS, TACTICS, UI } from "../../../data/annuaire/taxonomy";
+import "../../../styles/annuaire.css";
+
+export const getStaticPaths = getLangStaticPaths;
+const lang = Astro.params.lang as Lang;
+const u = (k: keyof typeof UI) => UI[k][lang];
+
+const byCat = CATEGORIES.map((c) => ({ ...c, tools: TOOLS.filter((t) => t.cat === c.id) }));
+
+/** Facettes affichées dans le panneau de filtres, dans cet ordre. */
+const facets = [
+  { key: "posture", label: u("posture"), options: Object.entries(POSTURES) },
+  { key: "license", label: u("license"), options: Object.entries(LICENSES) },
+  { key: "ui", label: u("ui"), options: Object.entries(INTERFACES) },
+  { key: "os", label: u("os"), options: Object.entries(PLATFORMS) },
+  { key: "level", label: u("level"), options: Object.entries(LEVELS) },
+  { key: "tactic", label: u("tactics"), options: Object.entries(TACTICS) },
+] as const;
+
+/** Données du script client : textes déjà dans la langue de la page. */
+const data = {
+  lang,
+  tools: TOOLS.map((t) => ({
+    id: t.id, name: t.name, cat: t.cat, also: t.also ?? [], posture: t.posture, tactic: t.tactics ?? [],
+    level: String(t.level), ui: t.ui, license: t.license, os: t.os, url: t.url,
+    keywords: t.keywords ?? "", alt: t.alt ?? [], desc: t[lang], top: ESSENTIALS.has(t.id),
+  })),
+  labels: {
+    cat: Object.fromEntries(CATEGORIES.map((c) => [c.id, { label: c.label[lang], blurb: c.blurb[lang] }])),
+    posture: Object.fromEntries(Object.entries(POSTURES).map(([k, v]) => [k, v[lang]])),
+    license: Object.fromEntries(Object.entries(LICENSES).map(([k, v]) => [k, v[lang]])),
+    ui: Object.fromEntries(Object.entries(INTERFACES).map(([k, v]) => [k, v[lang]])),
+    os: Object.fromEntries(Object.entries(PLATFORMS).map(([k, v]) => [k, v[lang]])),
+    level: Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [k, v[lang]])),
+    tactic: Object.fromEntries(Object.entries(TACTICS).map(([k, v]) => [k, v[lang]])),
+  },
+  text: {
+    count: u("count"), countQuery: u("countQuery"), official: u("official"), alternatives: u("alternatives"),
+    essential: u("essential"), posture: u("posture"), license: u("license"), ui: u("ui"), os: u("os"), level: u("level"), attack: u("attack"),
+  },
+  synonyms: SYNONYMS,
+};
+
+const total = TOOLS.length;
+---
+
+<BaseLayout title={u("title")} description={u("lead")} lang={lang} path="/outils/annuaire/" translations={["fr", "en"]} mainPad="pt-10 pb-16">
+  <svg class="dir-sprite" aria-hidden="true">
+    {CATEGORIES.map((c) => (
+      <symbol id={`dir-i-${c.id}`} viewBox="0 0 24 24"><path d={c.icon} /></symbol>
+    ))}
+  </svg>
+
+  <div class="dir" data-dir>
+    <header class="dir-head">
+      <p class="text-sm font-medium text-accent">{u("eyebrow")}</p>
+      <h1 class="mt-2 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">{u("title")}</h1>
+      <p class="mt-4 max-w-2xl text-slate">{u("lead")}</p>
+    </header>
+
+    <div class="dir-bar" data-dir-bar>
+      <div class="dir-search">
+        <label for="dir-q" class="sr-only">{u("searchLabel")}</label>
+        <svg class="dir-search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM15.5 15.5 21 21" /></svg>
+        <input id="dir-q" type="search" name="q" autocomplete="off" spellcheck="false" placeholder={u("searchPlaceholder")} data-dir-q aria-describedby="dir-q-hint" />
+        <kbd id="dir-q-hint" title={u("searchHint")}><span class="sr-only">{u("searchHint")}</span><span aria-hidden="true">/</span></kbd>
+      </div>
+    </div>
+
+    <div class="dir-layout">
+      <aside class="dir-side">
+        <div class="dir-needs" role="group" aria-label={u("needs")} data-dir-needs>
+          <button type="button" class="dir-need" data-need="" aria-pressed="true">
+            <span>{u("allNeeds")}</span><small data-count>{total}</small>
+          </button>
+          {CATEGORIES.map((c) => (
+            <button type="button" class="dir-need" data-need={c.id} aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href={`#dir-i-${c.id}`} /></svg>
+              <span>{c.label[lang]}</span><small data-count>{byCat.find((b) => b.id === c.id)!.tools.length}</small>
+            </button>
+          ))}
+        </div>
+
+      </aside>
+
+      <div class="dir-results" data-dir-results>
+        <div class="dir-facets" role="group" aria-label={u("filters")}>
+          {facets.map((f) => (
+            <details class="dir-dd" data-dd={f.key}>
+              <summary>{f.label}<small data-dd-count hidden></small></summary>
+              <fieldset class="dir-facet" data-facet={f.key}>
+                <legend class="sr-only">{f.label}</legend>
+                {f.options.map(([value, label]) => (
+                  <label class="dir-opt">
+                    <input type="checkbox" name={f.key} value={value} />
+                    <span>{label[lang]}</span>
+                    <small data-count></small>
+                  </label>
+                ))}
+              </fieldset>
+            </details>
+          ))}
+        </div>
+
+        <div class="dir-status">
+          <p aria-live="polite" data-dir-status>{format(u("count"), { n: total, s: "s" })}</p>
+          <button type="button" class="dir-reset" data-dir-reset hidden>{u("reset")}</button>
+        </div>
+
+        <div class="dir-focus" data-dir-focus hidden>
+          <h2><svg viewBox="0 0 24 24" aria-hidden="true"><use data-focus-icon href="" /></svg><span data-focus-title></span></h2>
+          <p data-focus-blurb></p>
+        </div>
+        <ul class="dir-grid" data-dir-list hidden></ul>
+
+        <div data-dir-sections>
+          {byCat.map((c) => (
+            <section class="dir-section" data-section={c.id} aria-labelledby={`dir-h-${c.id}`}>
+              <h2 id={`dir-h-${c.id}`}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href={`#dir-i-${c.id}`} /></svg>
+                {c.label[lang]}
+              </h2>
+              <p class="dir-blurb">{c.blurb[lang]}</p>
+              <ul class="dir-grid">
+                {c.tools.map((t) => (
+                  <li class="dir-card" data-id={t.id}>
+                    {ESSENTIALS.has(t.id) && <p class="dir-top">{u("essential")}</p>}
+                    <h3>
+                      <a href={t.url} target="_blank" rel="noopener noreferrer" data-open={t.id} aria-label={format(u("open"), { name: t.name })}>{t.name}</a>
+                    </h3>
+                    <p class="dir-desc">{t[lang]}</p>
+                    <p class="dir-meta">
+                      <span class={`dir-posture dir-posture--${t.posture}`}>{POSTURES[t.posture][lang]}</span>
+                      <span>{LICENSES[t.license][lang]}</span>
+                      <span>{t.ui.map((i) => INTERFACES[i][lang]).join(" · ")}</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+
+        <p class="dir-empty" data-dir-empty hidden>{u("empty")}</p>
+      </div>
+    </div>
+
+    <p class="dir-note">{u("disclaimer")} {u("updated")}</p>
+
+    <dialog class="dir-panel" data-dir-panel aria-labelledby="dir-panel-title">
+      <div class="dir-panel-inner">
+        <button type="button" class="dir-panel-close" data-panel-close aria-label={u("close")}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+        <p class="dir-panel-cat" data-panel-cat></p>
+        <h2 id="dir-panel-title" data-panel-title></h2>
+        <p class="dir-panel-badge" data-panel-top hidden>{u("essential")}</p>
+        <p class="dir-panel-desc" data-panel-desc></p>
+        <a class="dir-panel-link" data-panel-link target="_blank" rel="noopener noreferrer">
+          {u("official")}
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5" /></svg>
+        </a>
+        <dl class="dir-panel-facts" data-panel-facts></dl>
+        <div data-panel-alt-wrap>
+          <h3>{u("alternatives")}</h3>
+          <ul class="dir-panel-alt" data-panel-alt></ul>
+        </div>
+      </div>
+    </dialog>
+  </div>
+
+  <script type="application/json" id="dir-data" set:html={JSON.stringify(data).replace(/</g, "\\u003c")} />
+</BaseLayout>
+
+<script>
+  import "../../../scripts/annuaire";
+</script>
