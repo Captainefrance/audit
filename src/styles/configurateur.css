@@ -361,7 +361,7 @@
 .topo-badge[data-preview] rect { animation: topo-preview 1.1s ease-in-out infinite; }
 
 /* Focus sur une couche : le reste s'efface. */
-.topo:not([data-focus=""]) .topo-node:not([data-hidden]) { opacity: 0.4; }
+.topo:not([data-focus=""]) .topo-node:not([data-hidden]) { opacity: 0.5; }
 .topo[data-focus="perimeter"] .topo-node[data-cat="perimeter"]:not([data-hidden]),
 .topo[data-focus="network"] .topo-node[data-cat="network"]:not([data-hidden]),
 .topo[data-focus="access"] .topo-node[data-cat="access"]:not([data-hidden]),
@@ -370,8 +370,13 @@
 .topo[data-focus="data"] .topo-node[data-cat="data"]:not([data-hidden]),
 .topo[data-focus="monitoring"] .topo-node[data-cat="monitoring"]:not([data-hidden]),
 .topo[data-focus="resilience"] .topo-node[data-cat="resilience"]:not([data-hidden]),
+.topo[data-focus="cloud"] .topo-node[data-cat="cloud"]:not([data-hidden]),
+.topo[data-focus="ot"] .topo-node[data-cat="ot"]:not([data-hidden]),
+.topo[data-focus="governance"] .topo-node[data-cat="governance"]:not([data-hidden]),
 .topo:not([data-focus=""]) .topo-node:not([data-hidden]):has([data-selected]),
 .topo:not([data-focus=""]) .topo-node:not([data-hidden]):hover { opacity: 1; }
+/* Les liaisons s'effacent aussi : sinon elles traversent les briques estompées. */
+.topo:not([data-focus=""]):not([data-hl]):not([data-sim]) .topo-flow:not(.is-off) { opacity: 0.28; }
 
 /* Légende repliée derrière « ? » */
 .topo-help { position: absolute; top: -2px; left: 0; z-index: 3; width: 28px; height: 28px; border: 1px solid var(--c-line); border-radius: 50%; background: rgb(255 255 255 / 0.92); color: var(--c-muted); font-weight: 600; cursor: pointer; transition: color 0.15s, border-color 0.15s, background-color 0.15s; }
@@ -570,7 +575,7 @@
 .cfg-res-dots i:nth-child(n + 6) { animation-delay: 200ms; }
 
 /* Reprise : fourchette sur une échelle de 2 h à 2 mois, objectif en repère. */
-.cfg-rec { display: block; margin: 6px 0 9px; }
+.cfg-rec { display: grid; gap: 2px; margin: 3px 0 1px; }
 .cfg-rec-range { position: absolute; top: 0; bottom: 0; left: calc(var(--a, 0) * 100%); width: max(6px, calc((var(--b, 0) - var(--a, 0)) * 100%)); border-radius: 3px; background: var(--state); transition: left 0.55s var(--ease), width 0.55s var(--ease), background-color 0.3s; }
 
 /* Coût : outils / personnel. */
@@ -738,6 +743,12 @@
 
 /* Repliables */
 .cfg-details { border: 1px solid var(--c-line); border-radius: 11px; padding: 0 12px; }
+.cfg-brick-atk { display: grid; gap: 8px; list-style: none; margin: 0 0 12px; padding: 0; }
+.cfg-brick-atk li { display: grid; gap: 1px; padding-left: 20px; position: relative; font-size: 0.84rem; }
+.cfg-brick-atk li::before { content: "✕"; position: absolute; left: 2px; top: 1px; font-weight: 700; color: var(--c-warn); }
+.cfg-brick-atk li[data-met="true"]::before { content: "✓"; color: var(--c-good); }
+.cfg-brick-atk-where { color: var(--c-ink); font-weight: 600; }
+.cfg-brick-atk-what { color: var(--c-muted); }
 .cfg-details > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 0; font-weight: 600; color: var(--c-ink); cursor: pointer; }
 .cfg-details > summary::-webkit-details-marker { display: none; }
 .cfg-details > summary::after { content: ""; width: 7px; height: 7px; border-right: 1.6px solid var(--c-muted); border-bottom: 1.6px solid var(--c-muted); transform: rotate(45deg) translateY(-2px); transition: transform 0.2s var(--ease); }

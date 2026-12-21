@@ -29,7 +29,7 @@ import {
   type Issue,
 } from "../../lib/configurateur/model";
 import { SCENARIOS, scenariosFor, TECHNIQUES, TECHNIQUE_NAMES, techniqueUrl, type Defense, type Scenario } from "../../data/configurateur/attacks";
-import { ATTACKERS, adjust, evaluate, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
+import { ATTACKERS, adjust, evaluate, isMet, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
 import { encodeConfig, decodeConfig } from "../../lib/configurateur/share";
 import { FNS, FRAMEWORKS, RECOVERY_CRISIS, RECOVERY_PRA, coverage, optimize, reqStatus, roadmap, satisfy, type RoadStep, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
 import type { AttackMark } from "./topology";
@@ -457,7 +457,11 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         MARKS.map((m) => el("i", { class: "cfg-gauge-mark", style: `--v:${m.v / 100}` }))),
       el("span", { class: "cfg-gauge-labels" }, MARKS.map((m) => el("span", { style: `--v:${m.v / 100}`, text: m.name }))),
     );
-    const recEl = el("span", { class: "cfg-rec", "aria-hidden": "true" }, el("span", { class: "cfg-rec-track" }, recBar.range, recBar.goal));
+    const recEl = el("span", { class: "cfg-rec", "aria-hidden": "true" },
+      el("span", { class: "cfg-rec-track" }, recBar.range, recBar.goal,
+        [1, 7].map((dd) => el("i", { class: "cfg-gauge-mark", style: `--v:${recPos(dd)}` }))),
+      el("span", { class: "cfg-gauge-labels" }, ([[1, T.recMarkDay], [7, T.recMarkWeek], [60, T.recMarkMonth]] as const).map(([dd, t]) => el("span", { style: `--v:${recPos(dd)}`, text: t }))),
+    );
     const costEl = el("span", { class: "cfg-split", "aria-hidden": "true" }, costBar.tools, costBar.staff);
 
     weakBtn = el("button", { type: "button", class: "cfg-weak" }) as HTMLButtonElement;
@@ -629,7 +633,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const b = BRICK_BY_ID.get(w.fix.brick)!;
       weakBtn.replaceChildren(
         el("span", { class: "cfg-weak-k", text: T.weakTitle }),
-        el("b", { text: `${fnName} ${w.value}/100` }),
+        el("b", { text: `${T[`weak_${w.fn}`]} ${w.value}/100`, title: `NIST CSF : ${fnName}` }),
         el("span", { class: "cfg-weak-fix", text: fill(T.weakFix, { b: tx(b.short, lang), l: T.levels[w.fix.level], c: signed(w.fix.cost, (v) => money(lang, v)) }) }),
         svgIcon(ICON_NEXT),
       );
@@ -1030,8 +1034,41 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       issueBox,
       el("div", { class: "cfg-levels", role: "radiogroup", "aria-label": tx(b.name, lang) }, levelOpts),
       options,
+      brickAttacks(id),
       costBox,
     ];
+  }
+
+  /** Où la brique pèse dans les attaques simulées (face à l'attaquant choisi). */
+  function brickAttacks(id: string): Kid {
+    type Row = { sc: Scenario; step: string; kind: "block" | "detect"; d: Defense };
+    const rows: Row[] = [];
+    for (const sc of scenariosFor(cfg)) {
+      for (const st of sc.steps.flatMap((x) => (x.alt ? [x, x.alt] : [x]))) {
+        for (const kind of ["block", "detect"] as const) {
+          const list = (kind === "block" ? st.blockers : st.detectors) ?? [];
+          const hits = list.map((d) => adjust(d, kind, attacker)).filter((d) => d.all.some((r) => r.brick === id));
+          if (!hits.length) continue;
+          // La défense la moins exigeante pour cette brique.
+          const d = hits.reduce((a, x) => (x.all.find((r) => r.brick === id)!.min < a.all.find((r) => r.brick === id)!.min ? x : a));
+          rows.push({ sc, step: tx(st.title, lang), kind, d });
+        }
+      }
+    }
+    if (!rows.length) return el("p", { class: "cfg-help cfg-brick-atk-none", text: T.brickNoAttack });
+    const met = rows.filter((r) => isMet(cfg, r.d)).length;
+    return el("details", { class: "cfg-details", "data-key": "atk" },
+      el("summary", { text: fill(T.brickAttacks, { n: met, t: rows.length }) }),
+      el("ul", { class: "cfg-brick-atk" }, rows.map((r) => {
+        const mine = r.d.all.find((x) => x.brick === id)!;
+        const others = r.d.all.filter((x) => x.brick !== id).map((x) => `${tx(BRICK_BY_ID.get(x.brick)!.short, lang)} ≥ ${T.levels[x.min]}`);
+        const ok = isMet(cfg, r.d);
+        return el("li", { "data-met": String(ok) },
+          el("span", { class: "cfg-brick-atk-where", text: `${tx(r.sc.title, lang)} · ${r.step}` }),
+          el("span", { class: "cfg-brick-atk-what", text: [fill(r.kind === "block" ? T.brickBlocks : T.brickDetects, { l: T.levels[mine.min] }), others.length ? fill(T.brickWith, { o: others.join(", ") }) : ""].filter(Boolean).join(" ") }),
+        );
+      })),
+    );
   }
 
   function issueLine(i: Issue) {
