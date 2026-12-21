@@ -17,6 +17,8 @@ interface Props {
   /** Chemin par langue quand il diffère (slugs traduits). Défaut : `path` pour toutes. */
   pathByLang?: Partial<Record<Lang, string>>;
   noindex?: boolean;
+  /** Marges verticales du <main> (classes Tailwind littérales). Défaut : py-16. */
+  mainPad?: string;
 }
 
 const {
@@ -27,6 +29,7 @@ const {
   translations = locales,
   pathByLang,
   noindex = false,
+  mainPad = "py-16",
 } = Astro.props;
 
 const site = Astro.site ?? new URL("https://audit-hq.dev");
@@ -76,7 +79,7 @@ const alternates = path !== undefined
   </head>
   <body class="flex min-h-screen flex-col overflow-x-clip">
     <Header lang={lang} paths={switcherPaths} />
-    <main id="main" tabindex="-1" class="mx-auto w-full max-w-5xl flex-1 px-6 py-16 outline-none">
+    <main id="main" tabindex="-1" class:list={["mx-auto w-full max-w-5xl flex-1 px-6 outline-none", mainPad]}>
       {fallback && <FallbackBanner message={t(lang, "banner.fallback")} />}
       <div lang={fallback ? defaultLang : undefined}>
         <slot />

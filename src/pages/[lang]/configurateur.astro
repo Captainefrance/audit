@@ -4,7 +4,8 @@ import { getLangStaticPaths, type Lang } from "../../i18n";
 import { pageTranslations } from "../../i18n/pages";
 import { ui } from "../../lib/configurateur/i18n";
 import { CATEGORIES, bricksOf } from "../../data/configurateur/bricks";
-import { defaultConfig, score } from "../../lib/configurateur/model";
+import { defaultConfig, matchingPreset, score } from "../../lib/configurateur/model";
+import { PRESETS } from "../../data/configurateur/presets";
 import { tx } from "../../lib/configurateur/types";
 import "../../styles/configurateur.css";
 
@@ -14,6 +15,8 @@ const T = ui(lang);
 // Vue Couches rendue au build (configuration par défaut) : pas de cadre vide au chargement.
 const cfg = defaultConfig();
 const byCat = score(cfg).byCategory;
+// Profils rendus au build : le sélecteur a sa largeur finale dès le premier affichage (pas de saut de la barre).
+const presetId = matchingPreset(cfg)?.id ?? "custom";
 const layer = (c: (typeof CATEGORIES)[number]) => ({
   c,
   v: byCat[c.id],
@@ -28,7 +31,7 @@ const modes = [
 ];
 ---
 
-<BaseLayout title={T.title} description={T.lead} lang={lang} path="/configurateur/" translations={pageTranslations.configurateur}>
+<BaseLayout title={T.title} description={T.lead} lang={lang} path="/configurateur/" translations={pageTranslations.configurateur} mainPad="pt-3 pb-12">
   <div class="cfg" data-cfg data-lang={lang}>
     <div class="cfg-top">
       <div class="cfg-heading">
@@ -38,7 +41,10 @@ const modes = [
       <div class="cfg-bar">
         <label class="cfg-preset">
           <span>{T.preset}</span>
-          <select data-preset></select>
+          <select data-preset>
+            {PRESETS.map((p) => <option value={p.id} title={tx(p.desc, lang)} selected={p.id === presetId}>{tx(p.name, lang)}</option>)}
+            <option value="custom" disabled selected={presetId === "custom"}>{T.presetCustom}</option>
+          </select>
         </label>
         <div class="cfg-modes" role="tablist" aria-label={T.modes}>
           {modes.map((m) => (

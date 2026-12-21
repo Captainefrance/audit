@@ -1937,10 +1937,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
   // ---------------------------------------------------------------- barre
 
-  presetSel.replaceChildren(
-    ...PRESETS.map((p) => el("option", { value: p.id, text: tx(p.name, lang), title: tx(p.desc, lang) })),
-    el("option", { value: "custom", disabled: true, text: T.presetCustom }),
-  );
+  // Les options sont rendues au build (configurateur.astro).
   presetSel.addEventListener("change", () => applyPreset(presetSel.value), { signal });
   undoBtn.addEventListener("click", undo, { signal });
   redoBtn.addEventListener("click", redo, { signal });

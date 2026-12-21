@@ -41,9 +41,11 @@
 .cfg-noscript { margin-top: 1rem; padding: 12px 14px; border-radius: 10px; background: var(--c-warn-soft); color: var(--c-warn); }
 
 /* ------------------------------------------------------------------ en-tête et barre */
-.cfg-top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; margin-bottom: 14px; }
-.cfg-heading h1 { color: var(--c-ink); font-size: 1.6rem; font-weight: 600; letter-spacing: -0.02em; outline: none; }
-.cfg-heading p { margin-top: 4px; color: var(--c-muted); max-width: 62ch; }
+.cfg-top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 24px; margin-bottom: 12px; }
+/* En-tête compact : l'espace de travail et ses indicateurs doivent tenir dans l'écran. */
+.cfg-heading { flex: 1 1 320px; min-width: 0; }
+.cfg-heading h1 { color: var(--c-ink); font-size: 1.4rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; outline: none; }
+.cfg-heading p { margin-top: 2px; color: var(--c-muted); max-width: 60ch; font-size: 0.86rem; }
 .cfg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .cfg-preset { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 12px; border: 1px solid var(--c-line); border-radius: 10px; background: var(--c-surface); }
@@ -65,7 +67,7 @@
 .cfg-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
-  height: clamp(580px, calc(100dvh - 170px), 940px);
+  height: clamp(500px, calc(100dvh - 170px), 940px);
   border: 1px solid var(--c-line);
   border-radius: 16px;
   background: var(--c-surface);
