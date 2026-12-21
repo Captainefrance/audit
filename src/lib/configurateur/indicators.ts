@@ -287,3 +287,66 @@ export function optimize(c: Config, budget: number, attacker: Attacker): Plan {
   return { next: cur, changes, annual: cost };
 }
 const scoreOf = (c: Config, iss: Issue[]) => scoreFull(c, iss).global;
+
+// ------------------------------------------------------------------ feuille de route
+
+export interface RoadStep {
+  brick: string;
+  from: Level;
+  to: Level;
+  /** Prérequis montés en même temps. */
+  with: { brick: string; to: Level }[];
+  /** Effet de l'étape seule. */
+  dScore: number;
+  dBlocked: number;
+  dAnnual: number;
+  /** 1 : objectif de protection à mi-chemin, 2 : objectif atteint, 3 : résistance et reprise. */
+  phase: 1 | 2 | 3;
+}
+
+/**
+ * Feuille de route vers les objectifs du profil : à chaque pas, la montée de niveau qui rapporte le
+ * plus (protection + résistance + reprise) par euro annuel, prérequis compris. On s'arrête quand
+ * les trois objectifs sont atteints ou qu'aucune montée n'apporte plus rien.
+ */
+export function roadmap(c: Config, attacker: Attacker, target: number, maxSteps = 14): RoadStep[] {
+  const state = (x: Config) => {
+    const s = scoreFull(x, computeIssues(x)).global;
+    const r = resistance(x, attacker, target);
+    const rec = recovery(x);
+    return { s, r, rec, value: s + 4 * r.value + (rec.ok ? 6 : 0) - Math.min(30, rec.days[1]) / 3 };
+  };
+  const start = state(c);
+  const mid = start.s + (target - start.s) / 2;
+  const steps: RoadStep[] = [];
+  let cur = structuredClone(c);
+  let st = start;
+  let cost = annualMid(cur);
+  for (let i = 0; i < maxSteps; i++) {
+    if (st.s >= target && st.r.value >= st.r.goal && st.rec.ok) break;
+    let best: { cfg: Config; st: typeof st; cost: number; ratio: number; brick: string } | null = null;
+    for (const b of BRICKS) {
+      if (!brickOn(cur, b.id)) continue;
+      const lvl = cur.bricks[b.id].level;
+      if (lvl >= 3) continue;
+      const next = structuredClone(cur);
+      next.bricks[b.id] = { ...next.bricks[b.id], level: (lvl + 1) as Level };
+      withPrereqs(next);
+      const ns = state(next);
+      if (ns.value <= st.value + 0.05) continue;
+      const nc = annualMid(next);
+      const ratio = (ns.value - st.value) / Math.max(1500, nc - cost);
+      if (!best || ratio > best.ratio) best = { cfg: next, st: ns, cost: nc, ratio, brick: b.id };
+    }
+    if (!best) break;
+    const others = BRICKS.filter((b) => b.id !== best!.brick && best!.cfg.bricks[b.id].level !== cur.bricks[b.id].level)
+      .map((b) => ({ brick: b.id, to: best!.cfg.bricks[b.id].level }));
+    steps.push({
+      brick: best.brick, from: cur.bricks[best.brick].level, to: best.cfg.bricks[best.brick].level, with: others,
+      dScore: best.st.s - st.s, dBlocked: best.st.r.blocked - st.r.blocked, dAnnual: best.cost - cost,
+      phase: st.s < mid ? 1 : st.s < target ? 2 : 3,
+    });
+    cur = best.cfg; st = best.st; cost = best.cost;
+  }
+  return steps;
+}

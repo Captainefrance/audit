@@ -88,6 +88,7 @@ export function normalize(raw: unknown): Config | null {
   if (!raw || typeof raw !== "object" || (raw as Config).v !== 1) return null;
   const c = raw as Config;
   const base = defaultConfig();
+  const risk = cleanRisk(c.risk);
   const bricks: Record<string, BrickState> = {};
   for (const b of BRICKS) {
     const s = c.bricks?.[b.id];
@@ -101,12 +102,28 @@ export function normalize(raw: unknown): Config | null {
     v: 1,
     users: clampInt(c.users, 1, 200000, base.users),
     sites: clampInt(c.sites, 1, 500, base.sites),
-    risk: { ...blankRisk(), ...c.risk },
-    bricks: c.risk?.ot ? bricks : Object.fromEntries(Object.entries(bricks).map(([id, s]) => [id, brickOn({ risk: { ...blankRisk(), ...c.risk } }, id) ? s : { ...s, level: 0 as Level }])),
+    risk,
+    bricks: Object.fromEntries(Object.entries(bricks).map(([id, s]) => [id, brickOn({ risk }, id) ? s : { ...s, level: 0 as Level }])),
     assumptions: {
       fteCost: clampInt(c.assumptions?.fteCost, 20000, 300000, DEFAULT_ASSUMPTIONS.fteCost),
       amortYears: clampInt(c.assumptions?.amortYears, 1, 10, DEFAULT_ASSUMPTIONS.amortYears),
     },
+  };
+}
+/** Profil de risque validé champ par champ (stockage local ou lien partagé : données non sûres). */
+function cleanRisk(raw: unknown): RiskProfile {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const d = blankRisk();
+  const pick = <T extends string>(v: unknown, ok: readonly T[], dflt: T): T => (ok.includes(v as T) ? (v as T) : dflt);
+  const grades = ["low", "medium", "high"] as const;
+  return {
+    sector: pick(r.sector, ["services", "commerce", "industry", "health", "finance", "public"] as const, d.sector),
+    sensitivity: pick(r.sensitivity, grades, d.sensitivity),
+    exposure: pick(r.exposure, grades, d.exposure),
+    nis2: pick(r.nis2, ["none", "important", "essential"] as const, d.nis2),
+    cloud: pick(r.cloud, grades, d.cloud),
+    ot: r.ot === true,
+    outsourced: r.outsourced === true,
   };
 }
 const clampInt = (v: unknown, min: number, max: number, dflt: number) =>

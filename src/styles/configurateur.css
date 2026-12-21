@@ -896,3 +896,48 @@
 .cfg-chapter-count { font-size: 0.78rem; font-weight: 600; color: #b26a00; font-variant-numeric: tabular-nums; }
 .cfg-chapter[data-done="true"] .cfg-chapter-count { color: var(--c-good); }
 .cfg-chapter > .cfg-reqs { margin: 0; padding: 0 8px 8px; }
+
+/* ------------------------------------------------------------------ partage, comparaison, feuille de route */
+.cfg-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cfg-cmp { width: 100%; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.cfg-cmp th, .cfg-cmp td { padding: 7px 6px; border-bottom: 1px solid var(--c-line); text-align: right; }
+.cfg-cmp th[scope="row"], .cfg-cmp thead th:first-child { text-align: left; color: var(--c-muted); font-weight: 500; }
+.cfg-cmp thead th { font-size: 0.74rem; color: var(--c-muted); font-weight: 600; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-cmp td { color: var(--c-ink); font-weight: 600; }
+.cfg-cmp-d[data-dir="good"] { color: var(--c-good); }
+.cfg-cmp-d[data-dir="bad"] { color: #b45309; }
+.cfg-cmp-d[data-dir="same"] { color: var(--c-muted); font-weight: 500; }
+.cfg-cmp-list { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.cfg-cmp-item { display: grid; gap: 1px; padding: 7px 10px 7px 12px; border-left: 3px solid var(--c-good); border-radius: 0 8px 8px 0; background: #f8fafc; animation: cfg-rise 0.3s var(--ease) backwards; }
+.cfg-cmp-item[data-dir="down"] { border-left-color: #d9a441; }
+.cfg-road-phase { display: grid; gap: 8px; justify-items: start; }
+.cfg-road-title { display: flex; align-items: baseline; gap: 8px; font-size: 0.9rem; font-weight: 600; color: var(--c-ink); }
+.cfg-road-when { font-size: 0.74rem; font-weight: 500; color: var(--c-muted); }
+.cfg-road-phase[data-phase="1"] .cfg-road-title::before, .cfg-road-phase[data-phase="2"] .cfg-road-title::before, .cfg-road-phase[data-phase="3"] .cfg-road-title::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #d9a441; align-self: center; }
+.cfg-road-phase[data-phase="2"] .cfg-road-title::before { background: var(--c-accent-2); }
+.cfg-road-phase[data-phase="3"] .cfg-road-title::before { background: var(--c-good); }
+.cfg-road { display: grid; gap: 6px; width: 100%; list-style: none; margin: 0; padding: 0; }
+.cfg-road-step { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; padding: 9px 10px; border: 1px solid var(--c-line); border-radius: 10px; background: #fff; transition: border-color 0.2s, box-shadow 0.2s; animation: cfg-rise 0.35s var(--ease) backwards; }
+.cfg-road-step:hover { border-color: #9db6d6; box-shadow: 0 0 0 3px var(--c-accent-faint); }
+.cfg-road-n { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--c-accent-faint); color: var(--c-accent); font-size: 0.74rem; font-weight: 700; }
+
+/* ------------------------------------------------------------------ export PDF */
+.cfg-report { display: none; }
+@media print {
+  @page { margin: 14mm; }
+  body > *:not(.cfg-report) { display: none !important; }
+  .cfg-report { display: block; color: #0f172a; font: 10.5pt/1.45 system-ui, sans-serif; }
+  .cfg-report h1 { margin: 2px 0 4px; font-size: 18pt; }
+  .cfg-report h2 { margin: 16px 0 6px; font-size: 12pt; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; break-after: avoid; }
+  .cfg-report ul, .cfg-report ol { margin: 0; padding-left: 18px; }
+  .cfg-report table { width: 100%; border-collapse: collapse; }
+  .cfg-report th, .cfg-report td { padding: 4px 6px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+  .cfg-report th { width: 28%; }
+  .cfg-report tr { break-inside: avoid; }
+  .cfg-rep-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .cfg-rep-kpi { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
+  .cfg-rep-label { margin: 0; font-size: 8pt; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; }
+  .cfg-rep-value { margin: 2px 0; font-size: 15pt; font-weight: 700; }
+  .cfg-rep-sub { margin: 0; font-size: 8.5pt; color: #64748b; font-weight: 400; }
+  .cfg-rep-note { margin-top: 12px; font-size: 8pt; color: #64748b; word-break: break-all; }
+}
