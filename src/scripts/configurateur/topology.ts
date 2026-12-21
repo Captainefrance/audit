@@ -173,7 +173,7 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
     ico.innerHTML = `<g class="topo-ghost topo-ghost--2">${icon.b}</g><g class="topo-ghost topo-ghost--1">${icon.b}</g>${icon.b}<g class="ti-shine">${icon.b}</g>${icon.d}`;
     g.append(ico, text(label, { class: "topo-label", x: 0, y: 37, "text-anchor": "middle" }));
     if (n.brick) {
-      const pips = s("g", { class: "topo-pips", transform: "translate(-17 42)" });
+      const pips = s("g", { class: "topo-pips" });
       for (let i = 0; i < 3; i++) pips.append(s("rect", { x: i * 12, y: 0, width: 9, height: 3, rx: 1.5 }));
       g.append(pips);
       g.append(s("g", { class: "topo-warn", transform: "translate(22 -22)" },
@@ -188,8 +188,10 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
       const lbl = (lang === "en" ? BADGE_LABEL_EN[b] : undefined) ?? BADGE_LABEL[b] ?? b;
       const bw = lbl.length * 6.2 + 14;
       const badge = s("g", { class: "topo-badge", "data-badge": b, role: "button" },
-        s("rect", { width: bw, height: 15, rx: 7.5 }),
-        text(lbl, { x: bw / 2, y: 11, "text-anchor": "middle" }),
+        s("g", { class: "topo-badge-in" },
+          s("rect", { width: bw, height: 15, rx: 7.5 }),
+          text(lbl, { x: bw / 2, y: 11, "text-anchor": "middle" }),
+        ),
       );
       badge.addEventListener("click", (e) => { e.stopPropagation(); hk.onBrick(b); }, { signal });
       badge.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") { e.stopPropagation(); hk.onBrick(b); } }, { signal });
@@ -327,10 +329,28 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
   // Cadre animé : le schéma se recadre en douceur quand son contenu change.
   let vb: Box | null = null;
   let vbAnim = 0;
+  /**
+   * Le schéma est réduit pour tenir dans le cadre : les textes grossissent d'autant (jusqu'à ×1,3)
+   * pour rester lisibles à l'écran (libellés visés : 12 px rendus).
+   */
+  let textScale = 1;
+  let lastPaint: TopoPaint | null = null;
+  function rescale() {
+    if (!vb || !svg.clientWidth || !svg.clientHeight) return;
+    const k = Math.min(svg.clientWidth / vb.w, svg.clientHeight / vb.h);
+    const f = Math.round(Math.min(1.3, Math.max(1, 12 / (13.5 * k))) * 20) / 20;
+    if (f === textScale) return;
+    textScale = f;
+    svg.style.setProperty("--topo-f", String(f));
+    if (lastPaint) paint(lastPaint);
+  }
+  const resizeObs = new ResizeObserver(rescale);
+  resizeObs.observe(svg);
+  signal.addEventListener("abort", () => resizeObs.disconnect());
   function setView(to: Box, animate: boolean) {
     cancelAnimationFrame(vbAnim);
     const apply = (b: Box) => svg.setAttribute("viewBox", `${r1(b.x)} ${r1(b.y)} ${r1(b.w)} ${r1(b.h)}`);
-    if (!vb || !animate || !hk.motion) { vb = to; apply(to); return; }
+    if (!vb || !animate || !hk.motion) { vb = to; apply(to); rescale(); return; }
     const from = vb;
     const t0 = performance.now();
     const step = (now: number) => {
@@ -338,6 +358,7 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
       vb = { x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p, w: from.w + (to.w - from.w) * p, h: from.h + (to.h - from.h) * p };
       apply(vb);
       if (p < 1) vbAnim = requestAnimationFrame(step);
+      else rescale();
     };
     vbAnim = requestAnimationFrame(step);
   }
@@ -347,6 +368,7 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
   let painted = false;
   let forced: Set<string> | null = null;
   function paint(p: TopoPaint) {
+    lastPaint = p;
     const { cfg } = p;
     L = layout(cfg, forced ?? undefined);
     const shown = L.shown;
@@ -381,13 +403,15 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
     }
     // Pastilles : seules les briques présentes, empilées à droite de l'icône.
     const stackH: Record<string, number> = {};
-    for (const [b, { node }] of badgeEls) if (cfg.bricks[b].level) stackH[node] = (stackH[node] ?? -3) + 18;
+    const bs = Math.min(textScale, 1.15);
+    const step = 18 * bs;
+    for (const [b, { node }] of badgeEls) if (cfg.bricks[b].level) stackH[node] = (stackH[node] ?? -3 * bs) + step;
     const offset: Record<string, number> = {};
     for (const [b, { g, node }] of badgeEls) {
       const lvl = cfg.bricks[b].level;
-      const by = offset[node] ?? -(stackH[node] ?? 15) / 2;
+      const by = offset[node] ?? -(stackH[node] ?? 15 * bs) / 2;
       move(g, 28, by, lvl ? "" : " scale(0.6)");
-      if (lvl) offset[node] = by + 18;
+      if (lvl) offset[node] = by + step;
       g.toggleAttribute("data-hidden", !lvl);
       if (lvl) g.setAttribute("tabindex", "0"); else g.removeAttribute("tabindex");
       g.setAttribute("data-level", String(lvl));

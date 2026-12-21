@@ -137,6 +137,12 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   const undoBtn = q<HTMLButtonElement>("[data-undo]");
   const redoBtn = q<HTMLButtonElement>("[data-redo]");
   const announce = q("[data-announce]");
+  const sheetSpacer = q("[data-sheet-spacer]");
+  const sheetBackdrop = q("[data-sheet-backdrop]");
+  /** Sous 1 200 px, le panneau est sous le schéma : le détail d'une couche ou d'une brique s'ouvre en tiroir. */
+  const narrow = matchMedia("(max-width: 1199px)");
+  const phone = matchMedia("(max-width: 699px)");
+  let panZoom: ReturnType<typeof attachPanZoom> | null = null;
 
   // Lien de partage (#cfg=…) : il remplace la configuration en cours, puis disparaît de l'URL.
   const shared = decodeConfig(location.hash);
@@ -253,7 +259,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       legend: { title: T.legendTitle, flows: T.flows, nodes: T.legendNodes, levels: [T.levels[1], T.levels[2], T.levels[3]], redundant: T.red_ha, warn: T.prereqTitle, hidden: T.legendHidden },
     });
     networkPane.dataset.zoomHint = T.zoomHint;
-    attachPanZoom(networkPane, topology.element, { signal, resetLabel: T.zoomReset, motion });
+    panZoom = attachPanZoom(networkPane, topology.element, { signal, resetLabel: T.zoomReset, motion, initialZoom: () => (phone.matches ? 1.8 : 1) });
   }
 
   /** Infobulle d'un nœud de la vue réseau : l'essentiel sans ouvrir le panneau. */
@@ -367,6 +373,15 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   }
 
   /** Repeint le schéma depuis une configuration (réelle ou en aperçu). */
+  /** Flux animés (colonne des couches, liens réseau) : quelques secondes après chaque changement, puis à l'arrêt. */
+  let flowTimer = 0;
+  function kickFlow() {
+    root.setAttribute("data-flow", "");
+    clearTimeout(flowTimer);
+    flowTimer = window.setTimeout(() => root.removeAttribute("data-flow"), 4000);
+  }
+  signal.addEventListener("abort", () => clearTimeout(flowTimer));
+
   function paintCanvas(c: Config, d = derived, previewId?: string) {
     const warned = new Set(d.issues.map((i) => i.rule.brick));
     const focusCat = view.kind === "cat" ? view.id : view.kind === "brick" ? BRICK_BY_ID.get(view.id)!.category : null;
@@ -379,7 +394,10 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const v = d.score.byCategory[cid];
       s.style.setProperty("--meter", String(v / 100));
       s.dataset.grade = v >= 70 ? "good" : v >= 40 ? "mid" : "low";
+      const lbl = s.querySelector<HTMLElement>(".cfg-layer-label");
+      if (lbl) lbl.title = fill(T.layerTitle, { c: tx(CATEGORY_BY_ID.get(cid)!.name, lang), s: v });
     }
+    kickFlow();
     for (const b of BRICKS) {
       const n = nodes.get(b.id)!;
       const s = c.bricks[b.id];
@@ -780,12 +798,92 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     syncRun();
   }
 
+  // ---------------------------------------------------------------- tiroir (petits écrans)
+
+  let sheetOpen = false;
+  /** Élément qui a ouvert le tiroir : le focus y revient à la fermeture. */
+  let sheetOrigin: HTMLElement | null = null;
+  const wantsSheet = () => narrow.matches && (view.kind === "brick" || view.kind === "cat");
+
+  function syncSheet() {
+    const want = wantsSheet();
+    if (want === sheetOpen) return;
+    sheetOpen = want;
+    if (want) {
+      const a = document.activeElement as HTMLElement | null;
+      sheetOrigin = a && root.contains(a) && !panel.contains(a) ? a : null;
+      // Le panneau quitte le flux : une cale garde sa hauteur pour que la page ne saute pas.
+      sheetSpacer.style.height = `${panel.offsetHeight}px`;
+      sheetSpacer.hidden = false;
+      sheetBackdrop.hidden = false;
+      panel.setAttribute("data-sheet", "");
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-label", T.sheetClose);
+      if (motion) panel.animate([{ transform: "translateY(100%)" }, { transform: "none" }], { duration: 280, easing: "cubic-bezier(.2,.7,.3,1)" });
+      // La brique touchée reste visible au-dessus du tiroir, pour voir l'effet du choix.
+      requestAnimationFrame(() => {
+        const o = sheetOrigin?.getBoundingClientRect();
+        if (!o) return;
+        const limit = innerHeight - panel.offsetHeight - 16;
+        if (o.bottom > limit) scrollBy({ top: Math.min(o.bottom - limit, o.top - 90), behavior: motion ? "smooth" : "auto" });
+      });
+    } else {
+      panel.removeAttribute("data-sheet");
+      panel.removeAttribute("role");
+      panel.removeAttribute("aria-label");
+      panel.style.transform = "";
+      sheetSpacer.hidden = true;
+      sheetBackdrop.hidden = true;
+      if (sheetOrigin?.isConnected) sheetOrigin.focus({ preventScroll: true });
+      sheetOrigin = null;
+    }
+  }
+  /** Ferme le tiroir : retour à l'aperçu, quel que soit le chemin parcouru. */
+  function closeSheet() {
+    if (!sheetOpen) return;
+    viewStack.length = 0;
+    const from = view;
+    view = { kind: "home" };
+    renderPanel("none", from);
+    paintCanvas(cfg);
+    syncRun();
+  }
+  sheetBackdrop.addEventListener("click", closeSheet, { signal });
+  narrow.addEventListener("change", () => renderPanel("none"), { signal });
+  // Glisser la poignée vers le bas ferme le tiroir.
+  panel.addEventListener("pointerdown", (e) => {
+    if (!sheetOpen || !(e.target as HTMLElement).closest(".cfg-sheet-grip")) return;
+    const y0 = e.clientY;
+    let dy = 0;
+    const id = e.pointerId;
+    (e.target as HTMLElement).setPointerCapture(id);
+    const moveH = (ev: PointerEvent) => { dy = Math.max(0, ev.clientY - y0); panel.style.transform = `translateY(${dy}px)`; };
+    const upH = () => {
+      panel.removeEventListener("pointermove", moveH);
+      panel.removeEventListener("pointerup", upH);
+      panel.removeEventListener("pointercancel", upH);
+      if (dy > 80) closeSheet();
+      else panel.style.transform = "";
+    };
+    panel.addEventListener("pointermove", moveH, { signal });
+    panel.addEventListener("pointerup", upH, { signal });
+    panel.addEventListener("pointercancel", upH, { signal });
+  }, { signal });
+
   function renderPanel(dir: "forward" | "back" | "none", from?: View) {
     const active = document.activeElement as HTMLElement | null;
     const focusKey = panel.contains(active) ? active?.dataset.key : undefined;
     const scroll = panel.scrollTop;
     const content = el("div", { class: "cfg-view", "data-view": view.kind }, renderView());
-    panel.replaceChildren(content);
+    const wasOpen = sheetOpen;
+    syncSheet();
+    const justClosed = wasOpen && !sheetOpen;
+    const grip = sheetOpen
+      ? el("button", { type: "button", class: "cfg-sheet-grip", "aria-label": T.sheetClose, title: T.sheetClose, onclick: closeSheet }, el("span", { "aria-hidden": "true" }))
+      : null;
+    panel.replaceChildren(...(grip ? [grip, content] : [content]));
+    // Tiroir refermé : le focus est déjà revenu sur la brique d'origine.
+    if (justClosed) return;
 
     if (dir === "none") {
       panel.scrollTop = scroll;
@@ -847,7 +945,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const row = el("button", { type: "button", class: "cfg-row", "data-key": `cat:${c.id}`, onclick: () => go({ kind: "cat", id: c.id }) },
         el("span", { class: "cfg-row-main" },
           el("span", { class: "cfg-row-title" }, tx(c.name, lang), warn ? el("span", { class: "cfg-dot", title: T.prereqTitle }) : null),
-          el("span", { class: "cfg-row-sub", text: fill(T.inPlace, { n: on, t: bs.length }) }),
+          el("span", { class: "cfg-row-sub", text: fill(T.catSummary, { s: derived.score.byCategory[c.id], n: on, t: bs.length }) }),
         ),
         el("span", { class: "cfg-levelbar", "aria-hidden": "true" }, bs.map((b) => el("i", { "data-level": cfg.bricks[b.id].level }))),
         svgIcon(ICON_NEXT),
@@ -1760,6 +1858,11 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   function paintAttack(focus?: string) {
     const r = runState!;
     topology.attack(attackState(r, r.shown, focus), motion && !focus);
+    // Téléphone : le schéma est trop petit pour suivre l'attaque en entier ; on suit l'étape en cours.
+    if (phone.matches && panZoom) {
+      const cur = topology.element.querySelector("[data-atk-current]");
+      if (cur) setTimeout(() => { if (!signal.aborted) panZoom!.focusOn(cur, 1.8); }, motion ? 650 : 0);
+    }
   }
 
   function verdictTitle(r: NonNullable<typeof runState>): string {
@@ -1937,10 +2040,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
   // ---------------------------------------------------------------- barre
 
-  presetSel.replaceChildren(
-    ...PRESETS.map((p) => el("option", { value: p.id, text: tx(p.name, lang), title: tx(p.desc, lang) })),
-    el("option", { value: "custom", disabled: true, text: T.presetCustom }),
-  );
+  // Les options sont rendues au build (configurateur.astro).
   presetSel.addEventListener("change", () => applyPreset(presetSel.value), { signal });
   undoBtn.addEventListener("click", undo, { signal });
   redoBtn.addEventListener("click", redo, { signal });
@@ -1956,6 +2056,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     } else if (mod && !typing && e.key.toLowerCase() === "y") {
       e.preventDefault();
       redo();
+    } else if (e.key === "Escape" && sheetOpen) {
+      e.preventDefault();
+      closeSheet();
     } else if (e.key === "Escape" && view.kind !== "home" && view.kind !== "sim" && view.kind !== "analyze" && root.contains(t)) {
       e.preventDefault();
       if (viewStack.length) back(); else up();

@@ -4,7 +4,11 @@
  * zoomé, un double appui revient à la vue d'ensemble. Sans zoom, le défilement
  * vertical de la page reste libre.
  */
-export function attachPanZoom(host: HTMLElement, target: SVGSVGElement | HTMLElement, opts: { signal: AbortSignal; resetLabel: string; motion: boolean }) {
+export function attachPanZoom(
+  host: HTMLElement,
+  target: SVGSVGElement | HTMLElement,
+  opts: { signal: AbortSignal; resetLabel: string; motion: boolean; /** Zoom à la première ouverture (téléphone : le schéma entier serait illisible). */ initialZoom?: () => number },
+) {
   const MAX = 3.5;
   let s = 1;
   let x = 0;
@@ -20,7 +24,23 @@ export function attachPanZoom(host: HTMLElement, target: SVGSVGElement | HTMLEle
   reset.textContent = opts.resetLabel;
   reset.hidden = true;
   host.append(reset);
-  reset.addEventListener("click", () => set(1, 0, 0, true), { signal: opts.signal });
+  reset.addEventListener("click", () => { touched = true; set(1, 0, 0, true); }, { signal: opts.signal });
+  /** Le visiteur a déjà zoomé ou dézoomé : on ne lui impose plus rien. */
+  let touched = false;
+  const centerOn = (z: number) => {
+    const w = host.clientWidth;
+    const h = host.clientHeight;
+    set(z, (w - w * z) / 2, (h - h * z) / 2);
+  };
+  // Première ouverture du cadre (il est masqué tant que la vue Réseau n'est pas choisie).
+  const firstShow = new ResizeObserver(() => {
+    if (!host.clientWidth || !host.clientHeight) return;
+    firstShow.disconnect();
+    const z = opts.initialZoom?.() ?? 1;
+    if (!touched && z > 1) centerOn(z);
+  });
+  firstShow.observe(host);
+  opts.signal.addEventListener("abort", () => firstShow.disconnect());
 
   target.style.transformOrigin = "0 0";
 
@@ -53,6 +73,7 @@ export function attachPanZoom(host: HTMLElement, target: SVGSVGElement | HTMLEle
     if (e.pointerType === "mouse" || (e.target as Element).closest("button")) return;
     pts.set(e.pointerId, local(e));
     moved = false;
+    touched = true;
     begin();
   }, { signal: opts.signal });
 
@@ -107,5 +128,19 @@ export function attachPanZoom(host: HTMLElement, target: SVGSVGElement | HTMLEle
       : { s, x, y, d: 1, cx: a.x, cy: a.y };
   }
 
-  return { reset: () => set(1, 0, 0, true) };
+  /** Centre un élément du schéma dans le cadre, au zoom `minZoom` au moins (suivi d'une attaque). */
+  function focusOn(el: Element, minZoom: number) {
+    const w = host.clientWidth;
+    const h = host.clientHeight;
+    if (!w || !h) return;
+    const z = Math.max(s, minZoom);
+    const r = el.getBoundingClientRect();
+    const hr = host.getBoundingClientRect();
+    // Position de l'élément dans le repère non zoomé du cadre.
+    const cx = (r.left + r.width / 2 - hr.left - x) / s;
+    const cy = (r.top + r.height / 2 - hr.top - y) / s;
+    set(z, w / 2 - cx * z, h / 2 - cy * z, true);
+  }
+
+  return { reset: () => set(1, 0, 0, true), focusOn };
 }
