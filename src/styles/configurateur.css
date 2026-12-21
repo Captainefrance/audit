@@ -10,7 +10,7 @@
   --c-line-2: #cbd5e1;
   --c-ink: #0f172a;
   --c-text: #334155;
-  --c-muted: #64748b;
+  --c-muted: #526077;
   --c-accent: #1d4e89;
   --c-accent-2: #2f6fb2;
   --c-accent-soft: #dce8f5;
@@ -50,7 +50,7 @@
 .cfg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .cfg-preset { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 12px; border: 1px solid var(--c-line); border-radius: 10px; background: var(--c-surface); }
-.cfg-preset > span { font-size: 0.72rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-muted); }
+.cfg-preset > span { font-size: 0.78rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-muted); }
 .cfg-preset select { border: 0; background: transparent; font-weight: 600; color: var(--c-ink); padding: 4px 6px; border-radius: 6px; cursor: pointer; }
 
 .cfg-modes { position: relative; display: flex; padding: 3px; gap: 2px; border-radius: 10px; background: #e8edf3; }
@@ -121,21 +121,21 @@
 .cfg-layer.is-hover { border-color: var(--c-line-2); }
 .cfg-layer.is-focus { border-color: #9db6d6; box-shadow: 0 0 0 3px var(--c-accent-faint); background: #fff; }
 /* Focus : une seule couche à la fois quand on travaille dessus. */
-.cfg-map:not([data-focus=""]) .cfg-layer:not(.is-focus) { opacity: 0.5; }
-.cfg-map:not([data-focus=""]) .cfg-layer:not(.is-focus):hover { opacity: 0.85; }
+.cfg-map:not([data-focus=""]) .cfg-layer:not(.is-focus) { opacity: 0.75; }
+.cfg-map:not([data-focus=""]) .cfg-layer:not(.is-focus):hover { opacity: 0.95; }
 
-.cfg-layer-label { display: grid; gap: 5px; justify-items: start; border: 0; background: none; padding: 4px; margin: -4px; border-radius: 6px; text-align: left; cursor: pointer; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-muted); }
+.cfg-layer-label { display: grid; gap: 5px; justify-items: start; border: 0; background: none; padding: 4px; margin: -4px; border-radius: 6px; text-align: left; cursor: pointer; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--c-muted); }
 .cfg-layer-label:hover { color: var(--c-ink); }
 .cfg-layer-meter { position: relative; width: 56px; height: 4px; border-radius: 2px; background: var(--c-line); overflow: hidden; }
 .cfg-layer-meter i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--meter, 0)); background: var(--c-mid); border-radius: inherit; transition: transform 0.5s var(--ease), background-color 0.3s; }
 .cfg-layer[data-grade="good"] .cfg-layer-meter i { background: var(--c-good); }
-.cfg-layer[data-grade="low"] .cfg-layer-meter i { background: #d9a441; }
+.cfg-layer[data-grade="low"] .cfg-layer-meter i { background: var(--c-low); }
 
 .cfg-nodes { display: flex; flex-wrap: wrap; gap: 6px; }
 .cfg-rail .cfg-nodes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cfg-rail .cfg-layer { padding: 7px 8px; }
 .cfg-rail { display: grid; align-content: start; gap: 6px; padding-top: 30px; padding-left: 16px; border-left: 1px dashed var(--c-line-2); }
-.cfg-rail-label { font-size: 0.68rem; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-muted); margin-top: 2px; }
+.cfg-rail-label { font-size: 0.78rem; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-muted); margin-top: 2px; }
 
 /* Brique. Niveau : absent (fantôme), basique, standard, avancé — l'intensité monte avec le niveau. */
 .cfg-node {
@@ -164,15 +164,18 @@
 .cfg-node[data-level="1"] { --n-bg: #fff; --n-line: var(--c-line-2); --n-ink: var(--c-text); border-style: solid; }
 .cfg-node[data-level="2"] { --n-bg: var(--c-accent-soft); --n-line: #9db6d6; --n-ink: var(--c-accent); border-style: solid; }
 .cfg-node[data-level="3"] { --n-bg: var(--c-accent); --n-line: var(--c-accent); --n-ink: #fff; border-style: solid; }
-.cfg-node-name { max-width: 100%; font-size: 0.78rem; font-weight: 600; line-height: 1.2; hyphens: auto; overflow-wrap: break-word; }
-.cfg-rail .cfg-node-name { font-size: 0.74rem; }
-.cfg-node[data-level="0"] .cfg-node-name { font-weight: 500; }
+.cfg-node-name { max-width: 100%; font-size: 0.8rem; font-weight: 600; line-height: 1.2; hyphens: auto; hyphenate-limit-chars: 12 6 5; overflow-wrap: normal; text-wrap: balance; }
+.cfg-rail .cfg-node-name { font-size: 0.78rem; }
+.cfg-node[data-level="0"] .cfg-node-name { font-weight: 500; opacity: 0.8; }
+.cfg-node[data-level="0"] { padding-right: 20px; }
+/* Absente : fantôme avec un « + » (on peut l'ajouter). */
+.cfg-node[data-level="0"]::after { content: "+"; z-index: 0; inset: auto 7px auto auto; top: 4px; border: 0; background: none; opacity: 0.7; transform: none; font-size: 0.95rem; font-weight: 500; line-height: 1; color: var(--c-muted); }
 
 .cfg-pips { display: flex; gap: 3px; }
-.cfg-pips i { width: 14px; height: 3px; border-radius: 2px; background: currentColor; opacity: 0.18; transition: opacity 0.35s var(--ease); }
+.cfg-pips i { width: 14px; height: 4px; border-radius: 2px; background: currentColor; opacity: 0.28; transition: opacity 0.35s var(--ease); }
 .cfg-node[data-level="1"] .cfg-pips i:nth-child(-n + 1),
 .cfg-node[data-level="2"] .cfg-pips i:nth-child(-n + 2),
-.cfg-node[data-level="3"] .cfg-pips i { opacity: 0.85; }
+.cfg-node[data-level="3"] .cfg-pips i { opacity: 0.95; }
 .cfg-node[data-level="0"] .cfg-pips { opacity: 0; }
 
 /* Redondance : la brique se dédouble (cartes empilées derrière). */
@@ -403,7 +406,7 @@
 .topo-help[aria-expanded="true"] { color: var(--c-accent); border-color: #9db6d6; background: #fff; }
 .topo-legend { position: absolute; top: 32px; left: 0; z-index: 3; display: grid; gap: 6px; width: 268px; padding: 12px 14px; border: 1px solid var(--c-line); border-radius: 12px; background: #fff; box-shadow: 0 12px 32px -14px rgb(15 23 42 / 0.3); transform-origin: top left; }
 .topo-legend[hidden] { display: none; }
-.topo-legend-k { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-muted); }
+.topo-legend-k { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-muted); }
 .topo-legend-k + ul { margin-bottom: 4px; }
 .topo-legend-list { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; font-size: 0.8rem; color: var(--c-text); }
 .topo-legend-note { font-size: 0.75rem; color: var(--c-muted); padding-top: 6px; border-top: 1px solid var(--c-line); }
@@ -554,14 +557,14 @@
 .cfg-ind + .cfg-ind::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--c-line); }
 .cfg-ind[data-state="ok"] { --state: var(--c-good); }
 .cfg-ind[data-state="below"] { --state: var(--c-warn); }
-.cfg-ind-k { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-muted); }
+.cfg-ind-k { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-muted); }
 .cfg-ind-v { display: flex; align-items: baseline; gap: 4px; min-width: 0; white-space: nowrap; }
 .cfg-ind-v b { color: var(--c-ink); font-size: 1.45rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .cfg-ind-unit { font-size: 0.78rem; color: var(--c-muted); }
 .cfg-ind-v .cfg-delta { margin-left: 4px; }
 .cfg-ind-sub { font-size: 0.75rem; line-height: 1.3; color: var(--state); font-variant-numeric: tabular-nums; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; transition: color 0.3s; }
 .cfg-ind[data-state="neutral"] .cfg-ind-sub { color: var(--c-muted); }
-.cfg-ind-ref { font-size: 0.72rem; font-weight: 600; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.cfg-ind-ref { font-size: 0.78rem; font-weight: 600; color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .cfg-ind-ref[hidden] { display: none; }
 .cfg-ind-ref[data-dir="up"] { color: var(--c-good); }
 .cfg-ind-ref[data-dir="down"] { color: var(--c-warn); }
@@ -574,7 +577,7 @@
 .cfg-gauge-target,
 .cfg-rec-goal { position: absolute; top: -4px; bottom: -4px; left: calc(var(--v, 0) * 100%); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--c-ink); transition: left 0.55s var(--ease); }
 .cfg-gauge-mark { position: absolute; top: 1px; bottom: 1px; left: calc(var(--v) * 100%); width: 2px; margin-left: -1px; background: #fff; opacity: 0.9; }
-.cfg-gauge-labels { position: relative; height: 12px; font-size: 0.62rem; color: #94a3b8; }
+.cfg-gauge-labels { position: relative; height: 14px; font-size: 0.72rem; color: #64748b; }
 .cfg-gauge-labels span { position: absolute; left: calc(var(--v) * 100%); transform: translateX(-50%); white-space: nowrap; }
 .cfg-gauge-labels span:last-child { transform: translateX(-100%); }
 
@@ -621,7 +624,7 @@
 .cfg-weak { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; margin-left: -4px; border: 0; border-radius: 8px; background: none; font-size: 0.82rem; color: var(--c-text); cursor: pointer; transition: background-color 0.15s; animation: cfg-fade-in 0.3s ease-out; }
 .cfg-weak:hover:not(:disabled) { background: var(--c-warn-soft); }
 .cfg-weak:disabled { cursor: default; color: var(--c-muted); }
-.cfg-weak-k { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-warn); white-space: nowrap; }
+.cfg-weak-k { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-warn); white-space: nowrap; }
 .cfg-weak:disabled .cfg-weak-k { color: var(--c-good); }
 .cfg-weak b { color: var(--c-ink); font-weight: 600; white-space: nowrap; }
 .cfg-weak-fix { color: var(--c-accent-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -664,7 +667,7 @@
 .cfg-back { display: inline-flex; align-items: center; gap: 4px; justify-self: start; margin: -4px 0 4px -6px; padding: 4px 8px 4px 4px; border: 0; border-radius: 6px; background: none; color: var(--c-muted); font-size: 0.82rem; cursor: pointer; }
 .cfg-back:hover { color: var(--c-ink); background: var(--c-accent-faint); }
 .cfg-back svg { width: 16px; height: 16px; }
-.cfg-eyebrow { font-size: 0.7rem; font-weight: 500; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-accent-2); }
+.cfg-eyebrow { font-size: 0.78rem; font-weight: 500; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-accent-2); }
 .cfg-lead { color: var(--c-text); }
 .cfg-muted { color: var(--c-muted); }
 .cfg-help { font-size: 0.8rem; color: var(--c-muted); }
@@ -692,9 +695,9 @@
 .cfg-mini-meter { position: relative; display: block; width: 52px; height: 4px; border-radius: 2px; background: var(--c-line); overflow: hidden; flex: none; }
 .cfg-mini-meter i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--v)); background: var(--c-mid); }
 .cfg-mini-meter[data-grade="good"] i { background: var(--c-good); }
-.cfg-mini-meter[data-grade="low"] i { background: #d9a441; }
+.cfg-mini-meter[data-grade="low"] i { background: var(--c-low); }
 
-.cfg-chip { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; border: 1px dashed var(--c-line-2); color: var(--c-muted); }
+.cfg-chip { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; border: 1px dashed var(--c-line-2); color: var(--c-muted); }
 .cfg-chip[data-level="1"] { border-style: solid; color: var(--c-text); background: #fff; }
 .cfg-chip[data-level="2"] { border-style: solid; border-color: #9db6d6; background: var(--c-accent-soft); color: var(--c-accent); }
 .cfg-chip[data-level="3"] { border-style: solid; border-color: var(--c-accent); background: var(--c-accent); color: #fff; }
@@ -708,7 +711,7 @@
 .cfg-level:has(input:focus-visible) { outline: 2px solid var(--c-accent-2); outline-offset: 2px; }
 .cfg-level-body { display: grid; gap: 2px; }
 .cfg-level-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.cfg-level-tag { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-muted); }
+.cfg-level-tag { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--c-muted); }
 .cfg-level:has(input:checked) .cfg-level-tag { color: var(--c-accent-2); }
 .cfg-level-cost { font-size: 0.75rem; color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .cfg-level-name { color: var(--c-ink); font-weight: 600; }
@@ -782,7 +785,7 @@
 
 .cfg-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
 .cfg-table th, .cfg-table td { padding: 5px 4px; border-bottom: 1px solid var(--c-line); text-align: left; font-weight: 400; }
-.cfg-table thead th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-muted); }
+.cfg-table thead th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-muted); }
 .cfg-table tfoot th, .cfg-table tfoot td { font-weight: 600; color: var(--c-ink); border-bottom: 0; }
 .cfg-table th[scope="row"] { color: var(--c-ink); }
 .cfg-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -907,7 +910,7 @@
 .cfg-req-title { font-size: 0.85rem; color: var(--c-text); }
 .cfg-req-ref { display: inline-block; min-width: 1.6em; margin-right: 6px; font-weight: 700; color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .cfg-needs { display: flex; flex-wrap: wrap; gap: 4px; }
-.cfg-need { padding: 1px 7px; border-radius: 999px; font-size: 0.72rem; border: 1px solid #e7c98a; background: var(--c-warn-soft); color: var(--c-warn); }
+.cfg-need { padding: 1px 7px; border-radius: 999px; font-size: 0.78rem; border: 1px solid #e7c98a; background: var(--c-warn-soft); color: var(--c-warn); }
 .cfg-need[data-ok="true"] { border-color: #b7dcc2; background: #effaf2; color: var(--c-good); }
 .cfg-need[data-ok="true"]::before { content: "✓ "; }
 
@@ -941,7 +944,7 @@
 .cfg-tour.is-in { opacity: 1; transform: none; pointer-events: auto; }
 .cfg-tour-arrow { position: absolute; top: -6px; width: 12px; height: 12px; margin-left: -6px; background: #0f1b2d; transform: rotate(45deg); border-radius: 2px; }
 .cfg-tour[data-side="above"] .cfg-tour-arrow { top: auto; bottom: -6px; }
-.cfg-tour-count { font-size: 0.7rem; letter-spacing: 0.08em; color: #8fb3e0; font-variant-numeric: tabular-nums; }
+.cfg-tour-count { font-size: 0.78rem; letter-spacing: 0.08em; color: #8fb3e0; font-variant-numeric: tabular-nums; }
 .cfg-tour-title { margin-top: 2px; font-weight: 600; color: #fff; }
 .cfg-tour-text { margin-top: 4px; font-size: 0.86rem; line-height: 1.45; color: #cbd5e1; }
 .cfg-tour-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
@@ -959,7 +962,7 @@
 .cfg-ttp { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: #f1f5f9; border: 1px solid var(--c-line); font: 500 0.68rem/1.6 "Geist Mono", ui-monospace, monospace; color: var(--c-muted); text-decoration: none; vertical-align: 1px; transition: color 0.15s, border-color 0.15s; }
 .cfg-ttp:hover { color: var(--c-accent-2); border-color: #9db6d6; }
 .cfg-tl-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; font-size: 0.75rem; color: var(--c-muted); }
-.cfg-path-legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 0 6px; font-size: 0.72rem; color: var(--c-muted); }
+.cfg-path-legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 0 6px; font-size: 0.78rem; color: var(--c-muted); }
 .cfg-path-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .cfg-path-legend i { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; font-style: normal; font-size: 0.6rem; font-weight: 700; color: #fff; background: var(--c-low); }
 .cfg-path-legend [data-status="blocked"] i { background: var(--c-good); }
@@ -1042,3 +1045,7 @@
   .cfg-ind-ref { display: none; }
   .cfg-hud { gap: 4px; padding-block: 6px; }
 }
+
+/* Flux animés seulement juste après un changement (data-flow posé quelques secondes par le script). */
+.cfg:not([data-flow]) .cfg-stack::before,
+.cfg:not([data-flow]) .topo-flow { animation-play-state: paused; }

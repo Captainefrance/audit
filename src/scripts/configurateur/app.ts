@@ -373,6 +373,15 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   }
 
   /** Repeint le schéma depuis une configuration (réelle ou en aperçu). */
+  /** Flux animés (colonne des couches, liens réseau) : quelques secondes après chaque changement, puis à l'arrêt. */
+  let flowTimer = 0;
+  function kickFlow() {
+    root.setAttribute("data-flow", "");
+    clearTimeout(flowTimer);
+    flowTimer = window.setTimeout(() => root.removeAttribute("data-flow"), 4000);
+  }
+  signal.addEventListener("abort", () => clearTimeout(flowTimer));
+
   function paintCanvas(c: Config, d = derived, previewId?: string) {
     const warned = new Set(d.issues.map((i) => i.rule.brick));
     const focusCat = view.kind === "cat" ? view.id : view.kind === "brick" ? BRICK_BY_ID.get(view.id)!.category : null;
@@ -385,7 +394,10 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const v = d.score.byCategory[cid];
       s.style.setProperty("--meter", String(v / 100));
       s.dataset.grade = v >= 70 ? "good" : v >= 40 ? "mid" : "low";
+      const lbl = s.querySelector<HTMLElement>(".cfg-layer-label");
+      if (lbl) lbl.title = fill(T.layerScore, { c: tx(CATEGORY_BY_ID.get(cid)!.name, lang), s: v });
     }
+    kickFlow();
     for (const b of BRICKS) {
       const n = nodes.get(b.id)!;
       const s = c.bricks[b.id];
@@ -933,7 +945,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const row = el("button", { type: "button", class: "cfg-row", "data-key": `cat:${c.id}`, onclick: () => go({ kind: "cat", id: c.id }) },
         el("span", { class: "cfg-row-main" },
           el("span", { class: "cfg-row-title" }, tx(c.name, lang), warn ? el("span", { class: "cfg-dot", title: T.prereqTitle }) : null),
-          el("span", { class: "cfg-row-sub", text: fill(T.inPlace, { n: on, t: bs.length }) }),
+          el("span", { class: "cfg-row-sub", text: fill(T.catSummary, { s: derived.score.byCategory[c.id], n: on, t: bs.length }) }),
         ),
         el("span", { class: "cfg-levelbar", "aria-hidden": "true" }, bs.map((b) => el("i", { "data-level": cfg.bricks[b.id].level }))),
         svgIcon(ICON_NEXT),
