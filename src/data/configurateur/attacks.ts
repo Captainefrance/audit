@@ -427,3 +427,65 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
 ];
+
+/**
+ * Techniques MITRE ATT&CK (Enterprise) par étape, clé « scénario:étape ».
+ * Une étape sans technique (vol physique, intention) n'a pas d'entrée.
+ */
+export const TECHNIQUES: Record<string, readonly string[]> = {
+  "ransomware:mail": ["T1566.001"],
+  "ransomware:drive-by": ["T1189"],
+  "ransomware:exec": ["T1204.002"],
+  "ransomware:privesc": ["T1003", "T1078.002"],
+  "ransomware:lateral": ["T1021"],
+  "ransomware:backup": ["T1490"],
+  "ransomware:encrypt": ["T1486"],
+  "aitm:mail": ["T1566.002"],
+  "aitm:click": ["T1204.001"],
+  "aitm:relay": ["T1557", "T1539"],
+  "aitm:mailbox": ["T1564.008", "T1114.003"],
+  "aitm:fraud": ["T1657"],
+  "exposed:exploit": ["T1190"],
+  "exposed:vpn-flaw": ["T1190", "T1133"],
+  "exposed:persist": ["T1505.003"],
+  "exposed:pivot": ["T1021"],
+  "exposed:collect": ["T1005"],
+  "exposed:exfil": ["T1041"],
+  "supplier:steal": ["T1199"],
+  "supplier:login": ["T1133", "T1078"],
+  "supplier:admin": ["T1078"],
+  "supplier:wipe": ["T1490"],
+  "supplier:deploy": ["T1486"],
+  "laptop:disk": ["T1005"],
+  "laptop:session": ["T1133"],
+  "laptop:access": ["T1039"],
+  "laptop:leak": ["T1048"],
+  "insider:browse": ["T1039"],
+  "insider:usb": ["T1052.001"],
+  "insider:webmail": ["T1567"],
+  "ddos:botnet": ["T1583.005"],
+  "ddos:flood": ["T1498"],
+  "ddos:app": ["T1499"],
+  "password:list": ["T1589.001"],
+  "password:vpn": ["T1133", "T1078"],
+  "password:portal": ["T1078"],
+  "password:recon": ["T1046"],
+  "password:steal": ["T1486"],
+};
+
+/** Noms des techniques (infobulles). */
+export const TECHNIQUE_NAMES: Record<string, string> = {
+  T1566: "Phishing", "T1566.001": "Spearphishing Attachment", "T1566.002": "Spearphishing Link",
+  T1189: "Drive-by Compromise", "T1204.001": "User Execution: Malicious Link", "T1204.002": "User Execution: Malicious File",
+  T1003: "OS Credential Dumping", "T1078": "Valid Accounts", "T1078.002": "Valid Accounts: Domain Accounts",
+  T1021: "Remote Services", T1490: "Inhibit System Recovery", T1486: "Data Encrypted for Impact",
+  T1557: "Adversary-in-the-Middle", T1539: "Steal Web Session Cookie", "T1564.008": "Hide Artifacts: Email Hiding Rules",
+  "T1114.003": "Email Collection: Email Forwarding Rule", T1657: "Financial Theft", T1190: "Exploit Public-Facing Application",
+  T1133: "External Remote Services", "T1505.003": "Server Software Component: Web Shell", T1005: "Data from Local System",
+  T1041: "Exfiltration Over C2 Channel", T1199: "Trusted Relationship", T1039: "Data from Network Shared Drive",
+  T1048: "Exfiltration Over Alternative Protocol", "T1052.001": "Exfiltration over USB", T1567: "Exfiltration Over Web Service",
+  "T1583.005": "Acquire Infrastructure: Botnet", T1498: "Network Denial of Service", T1499: "Endpoint Denial of Service",
+  "T1589.001": "Gather Victim Identity Information: Credentials", T1046: "Network Service Discovery",
+};
+
+export const techniqueUrl = (id: string) => `https://attack.mitre.org/techniques/${id.replace(".", "/")}/`;

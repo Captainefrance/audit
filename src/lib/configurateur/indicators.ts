@@ -52,7 +52,12 @@ export function functions(c: Config, list: Issue[] = computeIssues(c)): Record<F
 
 export interface Resistance {
   runs: { id: string; run: Run }[];
-  stopped: number;
+  /** Attaques bloquées. */
+  blocked: number;
+  /** Attaques contenues : l'attaquant a agi avant d'être expulsé. */
+  contained: number;
+  /** Valeur comparée à l'objectif : une attaque contenue compte pour moitié. */
+  value: number;
   total: number;
   /** Attaques à arrêter pour atteindre la cible. */
   goal: number;
@@ -60,8 +65,9 @@ export interface Resistance {
 
 export function resistance(c: Config, attacker: Attacker, target: number): Resistance {
   const runs = SCENARIOS.map((sc) => ({ id: sc.id, run: evaluate(c, sc, attacker) }));
-  const stopped = runs.filter((r) => r.run.outcome !== "compromised").length;
-  return { runs, stopped, total: runs.length, goal: Math.max(1, Math.round((runs.length * target) / 100)) };
+  const blocked = runs.filter((r) => r.run.outcome === "blocked").length;
+  const contained = runs.filter((r) => r.run.outcome === "contained").length;
+  return { runs, blocked, contained, value: blocked + contained / 2, total: runs.length, goal: Math.max(1, Math.round((runs.length * target) / 100)) };
 }
 
 // ------------------------------------------------------------------ reprise
@@ -207,7 +213,7 @@ export function optimize(c: Config, budget: number, attacker: Attacker): Plan {
   const value = (x: Config) => {
     const iss = computeIssues(x);
     const s = scoreOf(x, iss);
-    return s + 4 * resistance(x, attacker, 0).stopped;
+    return s + 4 * resistance(x, attacker, 0).value;
   };
   let cur = structuredClone(c);
   let cost = annualMid(cur);

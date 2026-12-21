@@ -166,7 +166,7 @@ export const BRICKS: readonly BrickDef[] = [
     role: { fr: "Décide quel équipement a le droit de se brancher, et où." },
     weight: 1,
     levels: [
-      L("Inventaire des équipements", "On sait ce qui est branché.", { opex: { perUser: [2, 5] }, fte: 0.03 }),
+      L("Ports inutilisés coupés", "Prises réseau désactivées par défaut, équipements connus listés.", { opex: { perUser: [2, 5] }, fte: 0.03 }),
       L("Authentification 802.1X", "Seuls les équipements connus accèdent au réseau.", { capex: { fixed: [5000, 15000] }, opex: { perUser: [8, 20] }, fte: 0.1 }),
       L("NAC + conformité du poste", "Un poste non à jour est mis en quarantaine.", { opex: { perUser: [15, 35] }, fte: 0.2 }),
     ],
@@ -219,14 +219,14 @@ export const BRICKS: readonly BrickDef[] = [
   {
     id: "bastion",
     category: "access",
-    name: { fr: "Bastion d'administration / PAM" },
-    short: { fr: "Bastion" },
+    name: { fr: "Accès à privilèges (bastion, PAM)" },
+    short: { fr: "Bastion / PAM" },
     role: { fr: "Fait passer toute l'administration par un point unique, contrôlé et enregistré." },
     weight: 2,
     hosting: ["onprem", "cloud"],
     examples: ["Wallix", "CyberArk", "Teleport"],
     levels: [
-      L("Coffre-fort de mots de passe", "Comptes d'administration nominatifs, secrets rangés.", { opex: { fixed: [500, 3000] }, fte: 0.03 }),
+      L("Comptes admin nominatifs + coffre-fort", "Pas encore de bastion : chaque administrateur a son compte, les secrets sont rangés.", { opex: { fixed: [500, 3000] }, fte: 0.03 }),
       L("Bastion d'administration", "Sessions tracées et enregistrées.", { capex: { fixed: [8000, 25000] }, opex: { fixed: [3000, 10000] }, fte: 0.15 }),
       L("PAM complet", "Droits accordés à la demande, mots de passe changés automatiquement.", { opex: { fixed: [25000, 80000], perUser: [2, 6] }, fte: 0.3 }),
     ],
@@ -245,7 +245,7 @@ export const BRICKS: readonly BrickDef[] = [
     levels: [
       L("Antivirus classique", "Signatures de logiciels connus.", { opex: { perUser: [15, 30] } }),
       L("EDR", "Analyse des comportements, isolement du poste à distance.", { opex: { perUser: [45, 80] }, fte: 0.1 }),
-      L("EDR + XDR, réponse automatisée", "Corrèle postes, messagerie et identités, réagit seul aux cas connus.", { opex: { perUser: [80, 140] }, fte: 0.2 }),
+      L("XDR, réponse automatisée", "Corrèle postes, messagerie et identités, réagit seul aux cas connus.", { opex: { perUser: [80, 140] }, fte: 0.2 }),
     ],
   },
   {
@@ -343,7 +343,7 @@ export const BRICKS: readonly BrickDef[] = [
     role: { fr: "Repère et bloque la sortie de données sensibles." },
     weight: 1,
     levels: [
-      L("Droits des partages revus", "Chacun n'accède qu'à ce qui le concerne.", { fte: 0.05 }),
+      L("Partages cloisonnés", "Partages de fichiers séparés par service, accès par groupe.", { fte: 0.05 }),
       L("Classification + règles sur la messagerie", "Les documents sensibles sont marqués, leur envoi contrôlé.", { opex: { perUser: [15, 35] }, fte: 0.1 }),
       L("DLP complet", "Postes, cloud et messagerie couverts.", { opex: { perUser: [40, 80] }, fte: 0.25 }),
     ],
@@ -387,7 +387,7 @@ export const BRICKS: readonly BrickDef[] = [
     weight: 3,
     hosting: ["managed"],
     levels: [
-      L("Équipe informatique, heures ouvrées", "Les alertes sont vues quand quelqu'un a le temps.", { fte: 0.2 }),
+      L("Alertes suivies par l'équipe informatique", "Pas d'analystes dédiés : les alertes sont vues en heures ouvrées, quand quelqu'un a le temps.", { fte: 0.2 }),
       L("SOC externalisé, heures ouvrées", "Analystes dédiés en journée.", { opex: { fixed: [20000, 50000], perUser: [10, 25] }, fte: 0.1 }),
       L("SOC 24/7", "Surveillance et réponse jour et nuit.", { opex: { fixed: [60000, 150000], perUser: [25, 60] }, fte: 0.3 }),
     ],
@@ -400,7 +400,7 @@ export const BRICKS: readonly BrickDef[] = [
     role: { fr: "Repère les déplacements d'un attaquant dans le réseau." },
     weight: 1,
     levels: [
-      L("Supervision de disponibilité", "On sait quand un équipement tombe.", { opex: { fixed: [0, 2000] }, fte: 0.03 }),
+      L("Analyse des flux (NetFlow)", "Volumes et destinations du trafic interne suivis, balayages visibles.", { opex: { fixed: [0, 2000] }, fte: 0.03 }),
       L("Sonde de détection (IDS)", "Signatures d'attaques sur le trafic interne.", { capex: { fixed: [5000, 15000] }, opex: { fixed: [2000, 6000] }, fte: 0.1 }),
       L("NDR comportemental", "Détecte les anomalies sans signature.", { opex: { fixed: [20000, 60000], perUser: [5, 12] }, fte: 0.2 }),
     ],
@@ -417,7 +417,7 @@ export const BRICKS: readonly BrickDef[] = [
     levels: [
       L("Procédures écrites", "Un document existe, jamais testé.", { fte: 0.03 }),
       L("PRA testé chaque année", "Objectifs de reprise définis, test annuel.", { opex: { fixed: [3000, 12000] }, fte: 0.1 }),
-      L("Exercices de crise réguliers", "Reprise mesurée, équipes entraînées.", { opex: { fixed: [15000, 40000] }, fte: 0.2 }),
+      L("Reprise orchestrée, testée deux fois par an", "Bascule et restauration automatisées, durées mesurées.", { opex: { fixed: [15000, 40000] }, fte: 0.2 }),
     ],
   },
   {

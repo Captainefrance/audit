@@ -875,3 +875,13 @@
 @media (prefers-reduced-motion: reduce) {
   .cfg-tour, .cfg-tour-ring { transition: none; animation: none; }
 }
+
+/* Règles explicites et techniques ATT&CK dans la simulation. */
+.cfg-ttp { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: #f1f5f9; border: 1px solid var(--c-line); font: 500 0.68rem/1.6 "Geist Mono", ui-monospace, monospace; color: var(--c-muted); text-decoration: none; vertical-align: 1px; transition: color 0.15s, border-color 0.15s; }
+.cfg-ttp:hover { color: var(--c-accent-2); border-color: #9db6d6; }
+.cfg-tl-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; font-size: 0.75rem; color: var(--c-muted); }
+.cfg-path-legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 0 6px; font-size: 0.72rem; color: var(--c-muted); }
+.cfg-path-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.cfg-path-legend i { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; font-style: normal; font-size: 0.6rem; font-weight: 700; color: #fff; background: var(--c-low); }
+.cfg-path-legend [data-status="blocked"] i { background: var(--c-good); }
+.cfg-path-legend [data-status="detected"] i { background: var(--c-warn); }

@@ -27,8 +27,8 @@ import {
   totals as computeTotals,
   type Issue,
 } from "../../lib/configurateur/model";
-import { SCENARIOS, type Scenario } from "../../data/configurateur/attacks";
-import { ATTACKERS, evaluate, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
+import { SCENARIOS, TECHNIQUES, TECHNIQUE_NAMES, techniqueUrl, type Defense, type Scenario } from "../../data/configurateur/attacks";
+import { ATTACKERS, adjust, evaluate, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
 import { FNS, FRAMEWORKS, RECOVERY_PRA, coverage, optimize, reqStatus, satisfy, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
 import type { AttackMark } from "./topology";
 import { tx, type BrickDef, type CategoryId, type Config, type Hosting, type Lang, type Level, type Range, type Redundancy } from "../../lib/configurateur/types";
@@ -506,12 +506,12 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   /** Écart entre deux états pour chaque indicateur : texte et sens (meilleur, moins bon, neutre). */
   function gap(a: Derived, b: Derived): Record<Ind, { text: string; dir: "up" | "down" | "cost" } | null> {
     const dp = b.score.global - a.score.global;
-    const dr = b.res.stopped - a.res.stopped;
+    const dr = b.res.value - a.res.value;
     const dd = midDays(b) - midDays(a);
     const dc = mid(b.totals.annual) - mid(a.totals.annual);
     return {
       protection: dp ? { text: signed(dp, String), dir: dp > 0 ? "up" : "down" } : null,
-      resistance: dr ? { text: signed(dr, String), dir: dr > 0 ? "up" : "down" } : null,
+      resistance: dr ? { text: signed(dr, (v) => nf(lang).format(v)), dir: dr > 0 ? "up" : "down" } : null,
       recovery: Math.abs(dd) > 0.01 ? { text: `→ ${formatDays(b.rec.days, lang)}`, dir: dd < 0 ? "up" : "down" } : null,
       cost: Math.abs(dc) >= 500 ? { text: signed(dc, (v) => money(lang, v)), dir: "cost" } : null,
     };
@@ -540,11 +540,12 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
     // Résistance
     const r = d.res;
-    tiles.resistance.v.textContent = `${r.stopped}/${r.total}`;
+    tiles.resistance.v.textContent = `${r.blocked}/${r.total}`;
     resDots.replaceChildren(...r.runs.map((x) => el("i", { "data-o": x.run.outcome })));
-    const rOk = r.stopped >= r.goal;
-    state("resistance", rOk, `${rOk ? "✓ " : ""}${fill(T.indResGoal, { g: r.goal, a: T[`attacker_${attacker}`] })}`);
-    tiles.resistance.box.setAttribute("aria-label", `${T.indResistance} : ${fill(T.indResValue, { n: r.stopped, t: r.total })}. ${tiles.resistance.sub.textContent}`);
+    const rOk = r.value >= r.goal;
+    const plus = r.contained ? `${fill(T.indResContained, { n: r.contained, s: r.contained > 1 ? "s" : "" })} · ` : "";
+    state("resistance", rOk, `${rOk ? "✓ " : ""}${plus}${fill(T.indResGoal, { g: r.goal, a: T[`attacker_${attacker}`] })}`);
+    tiles.resistance.box.setAttribute("aria-label", `${T.indResistance} : ${fill(T.indResValue, { n: r.blocked, t: r.total })}. ${tiles.resistance.sub.textContent}`);
 
     // Reprise
     tiles.recovery.v.textContent = formatDays(d.rec.days, lang);
@@ -1075,7 +1076,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       : run.outcome === "contained" ? fill(T.simContained, { n: run.results.length })
       : T.simCompromised;
     const resistanceBox = el("details", { class: "cfg-details", open: open("resistance"), "data-key": "how:resistance" },
-      el("summary", { text: `${T.indResistance} · ${d.res.stopped}/${d.res.total}` }),
+      el("summary", { text: `${T.indResistance} · ${d.res.blocked}/${d.res.total}${d.res.contained ? ` · ${fill(T.indResContained, { n: d.res.contained, s: d.res.contained > 1 ? "s" : "" })}` : ""}` }),
       el("p", { class: "cfg-help", text: T.howResText }),
       field(T.attacker, segmented(T.attacker, "attacker", ATTACKERS.map((a) => ({ id: a, name: cap(T[`attacker_${a}`]) })), attacker, setAttacker), T[`attackerHelp_${attacker}`]),
       el("ul", { class: "cfg-res-list" }, d.res.runs.map(({ id, run }) => {
@@ -1519,11 +1520,34 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       segmented(T.simSpeed, "speed", SPEEDS.map((v) => ({ id: String(v) as "1", name: `×${v}` })), String(speed) as "1", (v) => setSpeed(+v as 1)),
     );
 
+    /** Règle lisible : une pastille par brique exigée, verte si elle est en place. */
+    const rule = (d: Defense) => el("span", { class: "cfg-needs" }, d.all.map((x) =>
+      el("span", { class: "cfg-need", "data-ok": String(cfg.bricks[x.brick].level >= x.min) },
+        `${tx(BRICK_BY_ID.get(x.brick)!.short, lang)} ≥ ${T.levels[x.min].toLowerCase()}`)));
+    /** Défense la plus proche d'être en place (le moins de briques manquantes). */
+    const nearest = (defs: readonly Defense[] | undefined, kind: "block" | "detect") => {
+      const list = (defs ?? []).map((d) => adjust(d, kind, attacker));
+      const missing = (d: Defense) => d.all.filter((x) => cfg.bricks[x.brick].level < x.min).length;
+      return list.sort((a, b) => missing(a) - missing(b))[0];
+    };
+    const techs = (sid: string) => (TECHNIQUES[`${sc.id}:${sid}`] ?? []).map((t) =>
+      el("a", { class: "cfg-ttp", href: techniqueUrl(t), target: "_blank", rel: "noopener", title: `MITRE ATT&CK · ${TECHNIQUE_NAMES[t] ?? t}`, text: t }));
+
     let n = 0;
     const items = shown.map((res, i) => {
       const status = res.status;
       const why = res.defense ? tx(res.defense.why, lang) : "";
       const num = res.alt ? "↳" : `${++n}.`;
+      const block = status === "passed" || status === "detected" ? nearest(res.step.blockers, "block") : undefined;
+      const detect = status === "passed" ? nearest(res.step.detectors, "detect") : undefined;
+      const rules = status === "blocked" && res.defense ? el("p", { class: "cfg-tl-rule" }, el("span", { text: T.simRuleMet }), rule(res.defense))
+        : status === "detected" && res.defense ? el("p", { class: "cfg-tl-rule" }, el("span", { text: T.simRuleDetect }), rule(res.defense))
+        : null;
+      const needed = [
+        block ? el("p", { class: "cfg-tl-rule" }, el("span", { text: T.simRuleBlock }), rule(block)) : null,
+        detect ? el("p", { class: "cfg-tl-rule" }, el("span", { text: T.simRuleDetectNeed }), rule(detect)) : null,
+        status === "passed" && !block && !detect ? el("p", { class: "cfg-tl-rule cfg-muted", text: T.simRuleNone }) : null,
+      ];
       const line =
         status === "blocked" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusBlocked }), " ", why, res.pivot ? el("span", { class: "cfg-tl-pivot", text: ` ${T.simPivot}` }) : null)
         : status === "contained" ? el("p", { class: "cfg-tl-res is-good" }, el("b", { text: T.simStatusContained }), " ",
@@ -1534,9 +1558,11 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       return el("li", { class: "cfg-tl-item", "data-status": status, "data-alt": res.alt ? "" : undefined, "data-new": i === shown.length - 1 ? "" : undefined },
         el("span", { class: "cfg-tl-dot", "aria-hidden": "true" }),
         el("div", {},
-          el("p", { class: "cfg-tl-title", text: `${num} ${tx(res.step.title, lang)}` }),
+          el("p", { class: "cfg-tl-title" }, `${num} ${tx(res.step.title, lang)}`, techs(res.step.id)),
           status === "blocked" || status === "contained" ? null : el("p", { class: "cfg-tl-text", text: tx(res.step.passed, lang) }),
           line,
+          rules,
+          needed,
         ),
       );
     });
@@ -1553,7 +1579,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
   /** Récapitulatif du chemin (54) : une pastille par étape ; au survol, le nœud ressort sur le schéma. */
   function recap(r: NonNullable<typeof runState>) {
-    const glyph = (res: StepResult) => (res.pivot ? "↺" : res.status === "passed" ? "✕" : res.status === "detected" ? "!" : "✓");
+    const glyph = (res: StepResult) => (res.pivot ? "↺" : res.status === "passed" ? "→" : res.status === "detected" ? "!" : "✓");
     const nodeName = (id: string) => {
       const n = NODES.find((x) => x.id === id)!;
       return n.brick ? tx(BRICK_BY_ID.get(n.brick)!.short, lang) : tx(n.label!, lang);
@@ -1579,6 +1605,10 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     ].filter(Boolean).join(" · ");
     return el("div", { class: "cfg-recap" },
       el("p", { class: "cfg-sub", text: T.recapTitle }),
+      el("p", { class: "cfg-path-legend" },
+        el("span", { "data-status": "blocked" }, el("i", { text: "✓" }), T.recapLgBlocked),
+        el("span", { "data-status": "detected" }, el("i", { text: "!" }), T.recapLgDetected),
+        el("span", { "data-status": "passed" }, el("i", { text: "→" }), T.recapLgPassed)),
       el("ol", { class: "cfg-path" }, chips),
       el("p", { class: "cfg-help", text: facts }),
     );
