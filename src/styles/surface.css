@@ -11,6 +11,11 @@
   --srf-warn-soft: #fdf6e7;
   --srf-info: #0e7490;
   --srf-info-soft: #e9f6f8;
+  --srf-line-2: #cbd5e1;
+  --srf-surface-2: #f7f9fc;
+  --srf-fill: #f1f5f9;
+  --srf-ok-line: #cfe9d7;
+  --srf-on: #fff;
   --srf-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   max-width: 56rem;
 }
@@ -39,11 +44,11 @@
   min-width: 0;
   min-height: 48px;
   padding: 0 0.9rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--srf-line-2);
   border-radius: 0.6rem;
   font-family: var(--srf-mono);
   font-size: 1rem;
-  background: #fff;
+  background: var(--srf-surface);
 }
 .srf-row input:focus-visible {
   outline: 2px solid var(--color-accent);
@@ -57,7 +62,7 @@
   padding: 0 1.1rem;
   border-radius: 0.6rem;
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-paper);
   font-weight: 500;
   cursor: pointer;
 }
@@ -127,7 +132,7 @@
   width: 0.7rem;
   height: 0.7rem;
   border-radius: 50%;
-  border: 2px solid #cbd5e1;
+  border: 2px solid var(--srf-line-2);
 }
 .srf-progress li[data-state="active"] {
   color: var(--color-ink);
@@ -170,7 +175,7 @@
 }
 .srf-grade {
   --g: var(--srf-muted);
-  --gs: #f1f5f9;
+  --gs: var(--srf-fill);
   flex: none;
   display: grid;
   place-items: center;
@@ -258,7 +263,7 @@
 .srf-bar {
   height: 0.5rem;
   border-radius: 99px;
-  background: #eef2f6;
+  background: var(--srf-fill);
   overflow: hidden;
 }
 .srf-bar i {
@@ -368,7 +373,7 @@
 }
 .srf-badge[data-status="fail"][data-sev="C"] {
   background: var(--srf-ko);
-  color: #fff;
+  color: var(--srf-on);
 }
 .srf-item-body {
   display: grid;
@@ -389,7 +394,7 @@
 .srf-item-body pre {
   padding: 0.6rem 0.75rem;
   border-radius: 0.5rem;
-  background: #f7f9fc;
+  background: var(--srf-surface-2);
   border: 1px solid var(--srf-line);
   font-family: var(--srf-mono);
   font-size: 0.8rem;
@@ -400,7 +405,7 @@
 }
 .srf-fix pre {
   background: var(--srf-ok-soft);
-  border-color: #cfe9d7;
+  border-color: var(--srf-ok-line);
 }
 
 .srf-fold {
@@ -450,7 +455,7 @@
 .srf-inv code {
   padding: 0.05rem 0.4rem;
   border-radius: 0.35rem;
-  background: #f1f5f9;
+  background: var(--srf-fill);
   font-family: var(--srf-mono);
   font-size: 0.8rem;
   overflow-wrap: anywhere;
@@ -500,5 +505,27 @@
   .srf-inv dd {
     border-top: 0;
     padding-top: 0;
+  }
+}
+
+/* Mode nuit */
+@media screen {
+  :root[data-theme="dark"] .srf {
+    --srf-line: #28323e;
+    --srf-line-2: #3a4653;
+    --srf-surface: #161d26;
+    --srf-surface-2: #1a222c;
+    --srf-fill: #222b36;
+    --srf-muted: #98a4b4;
+    --srf-ok: #4fcb80;
+    --srf-ok-soft: #13281d;
+    --srf-ok-line: #24533a;
+    --srf-ko: #f2796d;
+    --srf-ko-soft: #2d1816;
+    --srf-warn: #f0a35c;
+    --srf-warn-soft: #2a1f11;
+    --srf-info: #5ccbdc;
+    --srf-info-soft: #11262b;
+    --srf-on: #0c1016;
   }
 }

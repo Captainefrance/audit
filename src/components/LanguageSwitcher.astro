@@ -30,7 +30,7 @@ const { lang, paths } = Astro.props;
     display: inline-flex;
     padding: 3px;
     border-radius: 999px;
-    background: #eef1f5;
+    background: var(--color-slate-light);
     font: 500 12px/1 "Geist Mono", ui-monospace, monospace;
   }
   .lang-switch ul::before {
@@ -41,7 +41,7 @@ const { lang, paths } = Astro.props;
     left: 3px;
     width: calc(50% - 3px);
     border-radius: 999px;
-    background: #fff;
+    background: var(--color-surface);
     box-shadow: 0 1px 3px rgb(10 10 10 / 0.12);
   }
   .lang-switch[data-active="1"] ul::before {
@@ -52,7 +52,7 @@ const { lang, paths } = Astro.props;
     display: block;
     padding: 6px 10px;
     border-radius: 999px;
-    color: #6b7280;
+    color: var(--color-muted);
     transition: color 0.2s ease;
   }
   .lang-switch a:hover,

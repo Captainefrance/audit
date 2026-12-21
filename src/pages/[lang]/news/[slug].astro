@@ -151,7 +151,7 @@ const listUrl = localePath(lang, "/news");
     padding: 7px 14px 7px 12px;
     border: 1px solid var(--color-slate-light);
     border-radius: 999px;
-    background: #fff;
+    background: var(--color-surface);
     font-size: 0.875rem;
     color: var(--color-slate);
     transition: border-color 0.2s ease, color 0.2s ease;
@@ -169,7 +169,7 @@ const listUrl = localePath(lang, "/news");
     font: 500 11px/1 "Geist Mono", ui-monospace, monospace;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: #6b7280;
+    color: var(--color-muted);
   }
   .na-tag {
     color: var(--color-accent);
@@ -205,7 +205,7 @@ const listUrl = localePath(lang, "/news");
     font: 500 11px "Geist Mono", ui-monospace, monospace;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #6b7280;
+    color: var(--color-muted);
   }
   .na-essential {
     margin-top: 2.25rem;
@@ -232,7 +232,7 @@ const listUrl = localePath(lang, "/news");
     padding: 1.4rem 1.5rem;
     border: 1px solid var(--color-accent-soft);
     border-radius: 1rem;
-    background: #f1f6fc;
+    background: var(--color-wash);
   }
   .na-why h2 {
     color: var(--color-slate);
@@ -254,11 +254,11 @@ const listUrl = localePath(lang, "/news");
     padding: 1rem 1.25rem;
     border: 1px solid var(--color-slate-light);
     border-radius: 1rem;
-    background: #fff;
+    background: var(--color-surface);
     transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
   }
   .na-cfg:hover {
-    border-color: #9db6d6;
+    border-color: var(--color-line-accent);
     transform: translateY(-2px);
     box-shadow: 0 14px 30px -22px rgb(10 10 10 / 0.35);
   }
@@ -283,7 +283,7 @@ const listUrl = localePath(lang, "/news");
   .na-src {
     margin-top: 1.5rem;
     font-size: 0.9rem;
-    color: #6b7280;
+    color: var(--color-muted);
   }
   .na-src a {
     font-weight: 500;
@@ -305,7 +305,7 @@ const listUrl = localePath(lang, "/news");
     padding: 1rem 1.15rem;
     border: 1px solid var(--color-slate-light);
     border-radius: 1rem;
-    background: #fff;
+    background: var(--color-surface);
     transition: border-color 0.2s ease, transform 0.25s var(--ease);
   }
   .na-pager a:hover {
@@ -319,7 +319,7 @@ const listUrl = localePath(lang, "/news");
     font: 500 11px "Geist Mono", ui-monospace, monospace;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: #6b7280;
+    color: var(--color-muted);
   }
   .na-pager b {
     font-weight: 600;
@@ -330,7 +330,7 @@ const listUrl = localePath(lang, "/news");
     margin-top: 1rem;
     text-align: center;
     font: 11px "Geist Mono", ui-monospace, monospace;
-    color: #6b7280;
+    color: var(--color-muted);
   }
   @media (hover: none) {
     .na-keys {

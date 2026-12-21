@@ -58,13 +58,13 @@ const radii = [1, 0.82, 0.64, 0.46].map((k) => k * R);
       data-core={t(lang, "home.art.core")}
       data-lang={lang}></canvas>
     <svg class="home-art-static" viewBox="0 0 600 540" role="img" aria-label={t(lang, "home.art.label")}>
-      <circle cx="300" cy="270" r={R * 0.6} fill="#dce8f5" opacity="0.5"></circle>
+      <circle cx="300" cy="270" r={R * 0.6} style="fill: var(--color-accent-soft)" opacity="0.5"></circle>
       {
         radii.map((r) => (
-          <circle cx="300" cy="270" r={r} fill="none" stroke="#9db6d6" stroke-dasharray="2 9" stroke-width="1.6" />
+          <circle cx="300" cy="270" r={r} fill="none" style="stroke: var(--color-line-accent)" stroke-dasharray="2 9" stroke-width="1.6" />
         ))
       }
-      <circle cx="300" cy="270" r={R * 0.27} fill="#fff" stroke="#1d4e89" stroke-width="1.5"></circle>
+      <circle cx="300" cy="270" r={R * 0.27} style="fill: var(--color-surface); stroke: var(--color-accent)" stroke-width="1.5"></circle>
       <text x="300" y="275" text-anchor="middle" class="home-art-core">{t(lang, "home.art.core")}</text>
       {
         radii.map((r, i) => (
@@ -248,7 +248,7 @@ const radii = [1, 0.82, 0.64, 0.46].map((k) => k * R);
     margin-top: 0.25rem;
     text-align: center;
     font: 12px/1.4 "Geist Mono", ui-monospace, monospace;
-    color: #6b7280;
+    color: var(--color-muted);
   }
   .home-cap b {
     color: var(--color-ink);
@@ -277,22 +277,31 @@ const radii = [1, 0.82, 0.64, 0.46].map((k) => k * R);
     overflow: hidden;
     border: 1px solid var(--color-slate-light);
     border-radius: 1.25rem;
-    background: #fff;
+    background: var(--color-surface);
     transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
   }
   .home-door:hover {
     transform: translateY(-3px);
-    border-color: #d3dfee;
+    border-color: var(--color-line-accent);
     box-shadow: 0 18px 40px -24px rgb(10 10 10 / 0.35);
   }
   .home-door-art {
     position: relative;
     overflow: hidden;
-    background: #f1f6fc;
+    background: var(--color-wash);
     border-bottom: 1px solid var(--color-slate-light);
   }
   .home-door--primary .home-door-art {
     background: #0f1b2d;
+  }
+  :global(:root[data-theme="dark"]) .home-door--primary .home-door-art {
+    background: #0a1320;
+  }
+  :global(:root[data-theme="dark"]) .home-door:hover {
+    box-shadow: 0 18px 40px -24px rgb(0 0 0 / 0.9);
+  }
+  :global(:root[data-theme="dark"]) .home-mini-net .gv {
+    fill: #4fcb80;
   }
   .home-door-txt {
     display: grid;
@@ -387,13 +396,13 @@ const radii = [1, 0.82, 0.64, 0.46].map((k) => k * R);
   }
   .home-mini-net .w {
     fill: none;
-    stroke: #9db6d6;
+    stroke: var(--color-line-accent);
     stroke-width: 1.4;
     stroke-dasharray: 3 4;
   }
   .home-mini-net .n {
-    fill: #fff;
-    stroke: #9db6d6;
+    fill: var(--color-surface);
+    stroke: var(--color-line-accent);
     transition: fill 0.35s ease, stroke 0.35s ease;
   }
   .home-mini-net .n1 {
@@ -401,10 +410,10 @@ const radii = [1, 0.82, 0.64, 0.46].map((k) => k * R);
   }
   .home-mini-net .n2,
   .home-mini-net .n4 {
-    fill: #dce8f5;
+    fill: var(--color-accent-soft);
   }
   .home-mini-net .g {
-    fill: #dfe7f1;
+    fill: var(--color-slate-light);
   }
   .home-mini-net .gv {
     fill: #15803d;
@@ -413,8 +422,8 @@ const radii = [1, 0.82, 0.64, 0.46].map((k) => k * R);
     transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .home-door:hover .home-mini-net .n:not(.n1) {
-    fill: #1d4e89;
-    stroke: #1d4e89;
+    fill: var(--color-accent);
+    stroke: var(--color-accent);
   }
   .home-door:hover .home-mini-net .n3 { transition-delay: 0.08s; }
   .home-door:hover .home-mini-net .n4 { transition-delay: 0.16s; }
@@ -438,13 +447,13 @@ const radii = [1, 0.82, 0.64, 0.46].map((k) => k * R);
     padding: 9px 12px;
     border: 1px solid var(--color-slate-light);
     border-radius: 10px;
-    background: #fff;
+    background: var(--color-surface);
   }
   .home-lines b {
     display: block;
     height: 7px;
     border-radius: 4px;
-    background: #d9e2ee;
+    background: var(--color-slate-light);
   }
   .home-lines i {
     padding: 2px 7px;

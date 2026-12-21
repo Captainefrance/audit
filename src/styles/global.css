@@ -20,6 +20,42 @@
   --color-slate-light: #e5e7eb;
   --color-accent: #1d4e89;
   --color-accent-soft: #dce8f5;
+  /* Ajouts mode jour/nuit : surfaces et nuances autrefois codées en dur. */
+  --color-surface: #ffffff;
+  --color-muted: #6b7280;
+  --color-wash: #f1f6fc;
+  --color-line-accent: #9db6d6;
+  --color-on-accent: #ffffff;
+}
+
+/*
+ * Mode nuit : posé par public/theme-init.js (choix mémorisé, sinon préférence système).
+ * Les utilitaires Tailwind lisent ces variables : surcharger les jetons suffit pour l'essentiel.
+ */
+:root {
+  color-scheme: light;
+}
+/* Fondu doux au changement de thème (pas au chargement, pas en mouvement réduit). */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme-switching] body {
+    transition: background-color 0.3s ease, color 0.3s ease;
+  }
+}
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-ink: #e6e9ee;
+    --color-paper: #0c1016;
+    --color-slate: #a4aebc;
+    --color-slate-light: #262e39;
+    --color-accent: #8cb8ee;
+    --color-accent-soft: #1a2a40;
+    --color-surface: #141a22;
+    --color-muted: #8f99a8;
+    --color-wash: #111a27;
+    --color-line-accent: #3c5a80;
+    --color-on-accent: #0c1016;
+  }
 }
 
 html {
@@ -149,6 +185,20 @@ body {
   --card-glow: rgb(29 78 137 / 0.1);
   --card-shadow: 0 10px 28px -14px rgb(10 10 10 / 0.3);
   --reading-progress-color: var(--color-accent);
+}
+@media screen {
+  :root[data-theme="dark"] {
+    --diagram-layer-fill: var(--color-surface);
+    --diagram-link-authentification: #3cc7b4;
+    --diagram-link-sauvegarde: #f0a35c;
+    --diagram-external-fill: var(--color-surface);
+    --diagram-external-attacker: #f27a92;
+    --diagram-external-user: #3cc7b4;
+    --diagram-down-fill: #2a313b;
+    --sim-glow: rgb(140 184 238 / 0.45);
+    --card-glow: rgb(140 184 238 / 0.1);
+    --card-shadow: 0 10px 28px -14px rgb(0 0 0 / 0.8);
+  }
 }
 
 /*

@@ -111,8 +111,21 @@ const svg = `<rect width="400" height="250" fill="${C.wash}"/>${(COVERS[kind] ??
     isolation: isolate;
     aspect-ratio: 16 / 10;
     border-radius: 1rem;
-    background: #f1f6fc;
+    background: var(--color-wash);
   }
+  /* Mode nuit : on repeint les couleurs claires du motif (les attributs SVG cèdent au CSS). */
+  :global(:root[data-theme="dark"]) .news-cover :global([fill="#F1F6FC"]) { fill: var(--color-wash); }
+  :global(:root[data-theme="dark"]) .news-cover :global([fill="#fff"]) { fill: var(--color-surface); }
+  :global(:root[data-theme="dark"]) .news-cover :global([fill="#DCE8F5"]) { fill: #22395a; }
+  :global(:root[data-theme="dark"]) .news-cover :global([stroke="#DCE8F5"]) { stroke: #2c4565; }
+  :global(:root[data-theme="dark"]) .news-cover :global([stroke="#CFDDEE"]) { stroke: #2f4560; }
+  :global(:root[data-theme="dark"]) .news-cover :global([fill="#BFD2EA"]) { fill: #2c4a70; }
+  :global(:root[data-theme="dark"]) .news-cover :global([fill="#9DB6D6"]) { fill: #3a5f8c; }
+  :global(:root[data-theme="dark"]) .news-cover :global([fill="#7E9FC9"]) { fill: #4f78aa; }
+  :global(:root[data-theme="dark"]) .news-cover :global([stroke="rgba(255,255,255,.7)"]),
+  :global(:root[data-theme="dark"]) .news-cover :global([stroke="rgba(255,255,255,.55)"]) { stroke: rgb(12 16 22 / 0.45); }
+  :global(:root[data-theme="dark"]) .news-cover :global([fill="#0F1B2D"]) { fill: #060a10; }
+  :global(:root[data-theme="dark"]) .news-cover :global([stroke="#0F1B2D"]) { stroke: #2a3644; }
   .news-cover svg {
     position: absolute;
     inset: 0;
