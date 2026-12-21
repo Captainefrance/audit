@@ -48,7 +48,7 @@ export function functions(c: Config, list: Issue[] = computeIssues(c)): Record<F
       den += w;
     }
     let v = den ? num / den : 0;
-    if (f === "recover") v = 0.75 * v + 0.25 * redundancyShare(c);
+    if (f === "recover") v = 0.9 * v + 0.1 * redundancyShare(c);
     out[f] = Math.round(v * 100);
   }
   return out;

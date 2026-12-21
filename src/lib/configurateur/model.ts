@@ -265,12 +265,18 @@ export function categoryWeights(r: RiskProfile): Record<CategoryId, number> {
   return w;
 }
 
+/**
+ * Redondance déjà comprise dans le niveau : le WAN 2 a un secours 4G/5G, le WAN 3 est multi-opérateur.
+ * Elle compte une fois, que la case « doublé » soit cochée ou non.
+ */
+const builtIn = (id: string, level: Level) => (id === "wan" ? ({ 0: 0, 1: 0, 2: 0.75, 3: 1 } as const)[level] : 0);
+
 /** Part des briques « doublables » présentes qui sont effectivement doublées. */
 export function redundancyShare(c: Config): number {
   const eligible = BRICKS.filter((b) => b.redundancy && c.bricks[b.id].level > 0);
   if (!eligible.length) return 0;
   const v = { single: 0, ha: 0.75, multi: 1 } as const;
-  return eligible.reduce((s, b) => s + v[c.bricks[b.id].red ?? "single"], 0) / eligible.length;
+  return eligible.reduce((s, b) => s + Math.max(v[c.bricks[b.id].red ?? "single"], builtIn(b.id, c.bricks[b.id].level)), 0) / eligible.length;
 }
 
 /** Contribution effective d'une brique, 0 à 1 (prérequis compris). */
@@ -292,7 +298,7 @@ export function score(c: Config, list = issues(c)): Score {
     const bs = bricksOf(cat.id);
     const wsum = bs.reduce((s, b) => s + b.weight, 0);
     let v = bs.reduce((s, b) => s + b.weight * effectiveCoverage(c, list, b.id), 0) / wsum;
-    if (cat.id === "resilience") v = 0.6 * v + 0.4 * redundancyShare(c);
+    if (cat.id === "resilience") v = 0.8 * v + 0.2 * redundancyShare(c);
     byCategory[cat.id] = Math.round(v * 100);
   }
   const weights = categoryWeights(c.risk);

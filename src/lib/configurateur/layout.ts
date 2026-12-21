@@ -29,7 +29,7 @@ export interface Layout {
   view: Box;
 }
 
-const BANDS: readonly BandId[] = ["top", "edge", "perim", "core"];
+const BANDS: readonly BandId[] = ["top", "up", "edge", "perim", "core"];
 const TOP_Y = 40;
 const ZONE_GAP = 18;
 /** Couloir libre entre deux rangées : les liaisons y passent. */
@@ -58,6 +58,9 @@ export function shownNodes(c: Config, forced?: ReadonlySet<string>): Set<string>
   return s;
 }
 
+/** Le nœud est-il hébergé dans le cloud (il se range alors dans la bande `up`) ? */
+export const inCloud = (c: Config, n: TopoNode) => n.cloudX !== undefined && !!n.brick && c.bricks[n.brick]?.host === "cloud";
+
 /** Icône (24 au-dessus du centre), nom dessous, niveau ou sous-titre, pastilles à droite. */
 export function footOf(n: TopoNode, badges: number): Foot {
   const bottom = n.brick ? 46 : n.kind === "host" ? 52 : 40;
@@ -80,8 +83,8 @@ export function layout(c: Config, forced?: ReadonlySet<string>): Layout {
   let lastBand = TOP_Y;
   let lastBottom = 46;
   for (const band of BANDS) {
-    const ns = NODES.filter((n) => "band" in n.slot && n.slot.band === band);
-    for (const n of ns) pos[n.id] = { x: (n.slot as { x: number }).x, y };
+    const ns = NODES.filter((n) => (band === "up" && inCloud(c, n)) || ("band" in n.slot && n.slot.band === band));
+    for (const n of ns) pos[n.id] = { x: inCloud(c, n) ? n.cloudX! : (n.slot as { x: number }).x, y };
     const vis = ns.filter((n) => shown.has(n.id) && !n.simOnly);
     if (vis.length || ns.some((n) => shown.has(n.id))) {
       lastBand = y;
@@ -100,7 +103,7 @@ export function layout(c: Config, forced?: ReadonlySet<string>): Layout {
     let bottom = rowTop;
     const rowZones = ZONES.filter((z) => z.row === row);
     for (const z of rowZones) {
-      const ns = NODES.filter((n) => "zone" in n.slot && n.slot.zone === z.id);
+      const ns = NODES.filter((n) => "zone" in n.slot && n.slot.zone === z.id && !inCloud(c, n));
       const vis = ns.filter((n) => shown.has(n.id));
       for (const n of ns) {
         // Un nœud absent prend la place qu'il aurait s'il apparaissait.
@@ -125,7 +128,7 @@ export function layout(c: Config, forced?: ReadonlySet<string>): Layout {
 
   // ------------------------------------------------ colonne supervision et reprise
   const rightOf = (ids: string[]) => Math.max(0, ...ids.filter((id) => shown.has(id)).map((id) => pos[id].x + foot[id].right));
-  const contentRight = Math.max(flat.x + flat.w, rightOf(["ddos", "waf", "switch", "ndr"]));
+  const contentRight = Math.max(flat.x + flat.w, rightOf(NODES.filter((n) => n.kind !== "cloud" && !n.simOnly && ("band" in n.slot || inCloud(c, n))).map((n) => n.id)));
   const sideX = contentRight + 56;
   const sideTop = lastBand - 12;
   const sideNodes = NODES.filter((n) => "side" in n.slot);
@@ -143,7 +146,7 @@ export function layout(c: Config, forced?: ReadonlySet<string>): Layout {
   const boxes: Box[] = [flat, ...zoneBoxes];
   if (side) boxes.push(side);
   for (const n of NODES) {
-    if (!shown.has(n.id) || !("band" in n.slot)) continue;
+    if (!shown.has(n.id) || !("band" in n.slot || inCloud(c, n))) continue;
     const p = pos[n.id];
     const f = F(n);
     boxes.push({ x: p.x - f.left, y: p.y - f.top, w: f.left + f.right, h: f.top + f.bottom });

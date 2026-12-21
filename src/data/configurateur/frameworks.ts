@@ -99,7 +99,7 @@ export const FRAMEWORKS: readonly Framework[] = [
         ["15", "Se protéger des supports amovibles", [["mdm", 2]], "Le contrôle des périphériques passe par la gestion centralisée des postes."],
         ["16", "Gérer les politiques de sécurité de façon centralisée", [["mdm", 2]], "C'est la définition même du MDM."],
         ["17", "Activer le pare-feu local des postes", [["mdm", 2]], "Pare-feu local imposé par la configuration centrale."],
-        ["18", "Chiffrer les données sensibles transmises par Internet", [["encryption", 2], ["remote", 1]], "Chiffrement des échanges et accès distant par tunnel."],
+        ["18", "Chiffrer les données sensibles transmises par Internet", [["wan", 2], ["remote", 1]], "Liens entre sites chiffrés (IPsec) et accès distant par tunnel. Le chiffrement des disques ne protège pas ce qui circule."],
       ]),
       ...rows("V", [
         ["19", "Segmenter le réseau en zones cloisonnées", [["segmentation", 2]], "Zones séparées et filtrées entre elles."],
@@ -108,7 +108,7 @@ export const FRAMEWORKS: readonly Framework[] = [
         ["22", "Mettre en place une passerelle sécurisée d'accès à Internet", [["firewall", 2], ["webfilter", 1]], "Sortie unique filtrée par le pare-feu et un proxy."],
         ["23", "Cloisonner les services visibles depuis Internet", [["firewall", 2], ["segmentation", 2]], "Une DMZ isolée du réseau interne."],
         ["24", "Protéger la messagerie professionnelle", [["mailsec", 2]], "Filtrage antispam et antivirus, authentification des expéditeurs."],
-        ["25", "Sécuriser les interconnexions avec les partenaires", [["firewall", 2], ["wan", 2]], "Liens dédiés et filtrés, pas d'accès direct au réseau interne."],
+        ["25", "Sécuriser les interconnexions avec les partenaires", [["firewall", 2], ["segmentation", 2]], "Interconnexions filtrées par le pare-feu et aboutissant dans une zone dédiée, pas sur le réseau interne."],
         ["26", "Contrôler l'accès aux salles serveurs et locaux techniques", null],
       ]),
       ...rows("VI", [

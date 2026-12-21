@@ -87,7 +87,7 @@ Les montants sont des fourchettes [min, max]. Le chiffre affiché est le milieu 
 1. **Contribution d'une brique** :
    - absent 0 %, basique 35 %, standard 70 %, avancé 100 % ;
    - divisée par 2 si un prérequis manque.
-2. **Score de couche** : moyenne des contributions, pondérée par l'importance des briques. Pour la Résilience : 60 % ses briques + 40 % la part des équipements critiques doublés (doublé compte 0,75, 2 sites compte 1).
+2. **Score de couche** : moyenne des contributions, pondérée par l'importance des briques. Pour la Résilience : 80 % ses briques + 20 % la part des équipements critiques doublés (doublé compte 0,75, 2 sites compte 1). Le WAN porte sa redondance dans son niveau (2 : secours 4G/5G = doublé, 3 : multi-opérateur = 2 sites) ; elle compte une fois, case cochée ou non. Poids volontairement faible : doubler protège d'une panne, pas d'un rançongiciel, qui se réplique. La fonction Rétablir compte 10 % de cette part.
 3. **Score global** : moyenne des couches, pondérée par le profil de risque, **plafonnée à 95** (`SCORE_CAP`) : aucune configuration n'est invulnérable.
 
 **Poids de base des couches** : 1, sauf Accès, Postes, Données, Industriel et Organisation à 1,2, et Serveurs et Cloud à 0,8.
@@ -132,7 +132,10 @@ Une règle se lit ainsi : « si la brique A atteint le niveau N, la brique B doi
 
 - SIEM standard → journaux centralisés et SOC ;
 - ZTNA → annuaire durci ;
-- segmentation en zones → switchs administrables.
+- segmentation en zones → switchs administrables **et** pare-feu nouvelle génération (des VLAN sans filtrage entre eux ne cloisonnent rien) ;
+- bastion → zone d'administration cloisonnée ; inspection TLS → postes gérés ; VPN avec contrôle du poste → postes gérés ; site de secours tiède → WAN pro.
+
+Les profils par défaut n'ont aucun prérequis manquant : une règle ajoutée doit être vérifiée sur chacun.
 
 Quand un prérequis manque :
 
@@ -157,8 +160,9 @@ Les nœuds déclarent un emplacement (`slot`) et non une position fixe :
 
 | Emplacement | Contenu |
 |---|---|
-| Bande `top` | Internet, sites distants, télétravailleurs, attaquant |
-| Bande `edge` | Messagerie, accès WAN, anti-DDoS |
+| Bande `top` | Internet, cloud, sites distants, télétravailleurs, attaquant |
+| Bande `up` | En amont du lien d'accès : anti-DDoS de l'opérateur, passerelle de messagerie ; briques hébergées dans le cloud |
+| Bande `edge` | Accès WAN |
 | Bande `perim` | Accès distant, filtrage web, pare-feu, WAF |
 | Bande `core` | NDR, commutateurs |
 | Zones | Utilisateurs, serveurs, DMZ, administration, données |
@@ -182,6 +186,11 @@ Le cadre (`viewBox`) suit en 600 ms. Il ne descend pas sous 940 × 420.
 
 - Un nœud intermédiaire absent est contourné, et le tracé se raccorde en s'animant.
 - `unless` sert aux chemins de repli : sans bastion, l'administration part directement des postes et s'affiche en rouge.
+- `minLevel` conditionne un flux au niveau d'une brique : le Wi-Fi invités (sortie directe vers Internet) n'apparaît qu'à partir du Wi-Fi pro.
+- Tout ce qui entre depuis Internet passe par l'anti-DDoS puis le lien d'accès ; les services exposés passent par le pare-feu avant le WAF et la DMZ.
+- La messagerie entrante va vers le cloud quand il y en a (filtrage, puis boîte en ligne), sinon vers le serveur interne.
+
+**Hébergement.** L'annuaire, les serveurs et les sauvegardes hébergés « cloud » quittent leur zone pour la bande `up`, à droite (`cloudX`). Une zone vidée se replie.
 
 **Lecture.**
 
@@ -366,14 +375,14 @@ Résultats avec un attaquant opportuniste (B = bloquée, C = contenue, R = réus
 | Profil | Score | Cible | Résistance (bloqués + contenus, opportuniste · très organisé) | Reprise | Perte de données | Coût annuel | ETP | NIS2 · Hygiène |
 |---|---|---|---|---|---|---|---|---|
 | TPE | 25 | 35 | 0+0/9 · 0+0/9 | 3 – 4 sem. | 1 – 7 j | 16 – 21 k€ | 0,2 | 0/10 · 3/39 |
-| PME | 48 | 40 | 4+1/9 · 0+0/9 | 1 – 2 sem. | ≈ 1 j | 112 – 170 k€ | 1,1 | 2/10 · 18/39 |
+| PME | 49 | 40 | 4+1/9 · 0+0/9 | 1 – 2 sem. | ≈ 1 j | 112 – 170 k€ | 1,1 | 2/10 · 18/39 |
 | ETI | 66 | 55 | 6+4/10 · 0+0/10 | 1 – 3 j | < 6 h | 0,9 – 1,5 M€ | 8,1 | 9/10 · 37/39 |
 | Grand groupe | 95 | 76 | 9+0/9 · 9+0/9 | < 8 h | < 1 h | 15 – 26 M€ | 76,5 | 10/10 · 39/39 |
-| Hôpital | 56 | 69 | 4+4/9 · 0+0/9 | 1 – 3 j | < 6 h | 1,6 – 2,3 M€ | 13,3 | 4/10 · 22/39 |
-| Collectivité | 38 | 59 | 0+1/9 · 0+0/9 | 1 – 2 sem. | ≈ 1 j | 251 – 397 k€ | 2,2 | 0/10 · 8/39 |
-| Industriel | 45 | 50 | 4+1/9 · 0+0/9 | 1 – 2 sem. | ≈ 1 j | 338 – 477 k€ | 3,4 | 1/10 · 14/39 |
+| Hôpital | 58 | 69 | 5+4/9 · 0+0/9 | 1 – 3 j | < 6 h | 1,6 – 2,5 M€ | 13,2 | 4/10 · 28/39 |
+| Collectivité | 39 | 59 | 0+1/9 · 0+0/9 | 1 – 2 sem. | ≈ 1 j | 251 – 397 k€ | 2,2 | 0/10 · 8/39 |
+| Industriel | 46 | 50 | 5+1/9 · 0+0/9 | 1 – 2 sem. | ≈ 1 j | 349 – 500 k€ | 3,3 | 1/10 · 20/39 |
 | Cabinet libéral | 20 | 46 | 0+0/9 · 0+0/9 | 1 – 3 sem. | ≈ 1 j | 10 – 16 k€ | 0,1 | 0/10 · 3/39 |
-| Start-up 100 % cloud | 55 | 45 | 7+0/9 · 4+0/9 | 1 – 2 sem. | ≈ 1 j | 107 – 165 k€ | 1,0 | 3/10 · 24/39 |
+| Start-up 100 % cloud | 56 | 45 | 7+0/9 · 4+0/9 | 1 – 2 sem. | ≈ 1 j | 105 – 164 k€ | 1,0 | 3/10 · 23/39 |
 
 Les coûts incluent le personnel et l'infrastructure de base (réseau, serveurs), pas seulement la sécurité.
 
