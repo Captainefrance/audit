@@ -141,6 +141,8 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   const sheetBackdrop = q("[data-sheet-backdrop]");
   /** Sous 1 200 px, le panneau est sous le schéma : le détail d'une couche ou d'une brique s'ouvre en tiroir. */
   const narrow = matchMedia("(max-width: 1199px)");
+  const phone = matchMedia("(max-width: 699px)");
+  let panZoom: ReturnType<typeof attachPanZoom> | null = null;
 
   // Lien de partage (#cfg=…) : il remplace la configuration en cours, puis disparaît de l'URL.
   const shared = decodeConfig(location.hash);
@@ -257,7 +259,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       legend: { title: T.legendTitle, flows: T.flows, nodes: T.legendNodes, levels: [T.levels[1], T.levels[2], T.levels[3]], redundant: T.red_ha, warn: T.prereqTitle, hidden: T.legendHidden },
     });
     networkPane.dataset.zoomHint = T.zoomHint;
-    attachPanZoom(networkPane, topology.element, { signal, resetLabel: T.zoomReset, motion });
+    panZoom = attachPanZoom(networkPane, topology.element, { signal, resetLabel: T.zoomReset, motion, initialZoom: () => (phone.matches ? 1.8 : 1) });
   }
 
   /** Infobulle d'un nœud de la vue réseau : l'essentiel sans ouvrir le panneau. */
@@ -1844,6 +1846,11 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   function paintAttack(focus?: string) {
     const r = runState!;
     topology.attack(attackState(r, r.shown, focus), motion && !focus);
+    // Téléphone : le schéma est trop petit pour suivre l'attaque en entier ; on suit l'étape en cours.
+    if (phone.matches && panZoom) {
+      const cur = topology.element.querySelector("[data-atk-current]");
+      if (cur) setTimeout(() => { if (!signal.aborted) panZoom!.focusOn(cur, 1.8); }, motion ? 650 : 0);
+    }
   }
 
   function verdictTitle(r: NonNullable<typeof runState>): string {
