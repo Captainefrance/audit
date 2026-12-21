@@ -1,5 +1,6 @@
 ---
 import { architectureLive } from "../lib/architecture";
+import { UI as DIR_UI } from "../data/annuaire/taxonomy";
 import { localePath, t, type Lang } from "../i18n";
 
 interface Props {
@@ -14,6 +15,7 @@ const links = [
   { path: "/configurateur", label: t(lang, "nav.configurator") },
   { path: "/labo", label: t(lang, "nav.labo") },
   { path: "/outils", label: t(lang, "nav.tools") },
+  { path: "/outils/annuaire", label: DIR_UI.nav[lang] },
 ];
 ---
 

@@ -1,6 +1,7 @@
 ---
 import LanguageSwitcher from "./LanguageSwitcher.astro";
 import { architectureLive } from "../lib/architecture";
+import { UI as DIR_UI } from "../data/annuaire/taxonomy";
 import { localePath, splitLocale, t, type Lang } from "../i18n";
 
 interface Props {
@@ -16,10 +17,14 @@ const navItems = [
   { path: "/configurateur", label: t(lang, "nav.configurator") },
   { path: "/labo", label: t(lang, "nav.labo") },
   { path: "/outils", label: t(lang, "nav.tools") },
+  { path: "/outils/annuaire", label: DIR_UI.nav[lang] },
 ];
 
 const current = splitLocale(Astro.url.pathname).rest.replace(/\/$/, "") || "/";
-const isActive = (p: string) => (p === "/" ? current === "/" : current.startsWith(p));
+const matches = (p: string) => (p === "/" ? current === "/" : current === p || current.startsWith(`${p}/`));
+// L'entrée la plus précise gagne : sur /outils/annuaire, seul « Annuaire » est actif, pas « Outils ».
+const activePath = navItems.map((i) => i.path).filter(matches).sort((a, b) => b.length - a.length)[0];
+const isActive = (p: string) => p === activePath;
 ---
 
 <header class="hdr" data-header transition:name="site-header">
