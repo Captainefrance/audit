@@ -107,7 +107,7 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 100px minmax(0, 1fr);
+  grid-template-columns: 116px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
@@ -134,7 +134,7 @@
 .cfg-nodes { display: flex; flex-wrap: wrap; gap: 6px; }
 .cfg-rail .cfg-nodes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cfg-rail .cfg-layer { padding: 7px 8px; }
-.cfg-rail { display: grid; align-content: start; gap: 6px; padding-top: 30px; padding-left: 16px; border-left: 1px dashed var(--c-line-2); }
+.cfg-rail { display: grid; align-content: start; gap: 6px; padding-top: 22px; padding-left: 16px; border-left: 1px dashed var(--c-line-2); }
 .cfg-rail-label { font-size: 0.78rem; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-muted); margin-top: 2px; }
 
 /* Brique. Niveau : absent (fantôme), basique, standard, avancé — l'intensité monte avec le niveau. */
@@ -159,7 +159,7 @@
   cursor: pointer;
   transition: background-color 0.35s var(--ease), border-color 0.35s var(--ease), color 0.35s var(--ease), box-shadow 0.25s, transform 0.25s var(--ease);
 }
-.cfg-rail .cfg-node { max-width: none; min-width: 0; flex: none; padding: 6px 7px 7px; }
+.cfg-rail .cfg-node { max-width: none; min-width: 0; flex: none; padding: 5px 7px 6px; gap: 3px; }
 .cfg-node:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
 .cfg-node[data-level="1"] { --n-bg: #fff; --n-line: var(--c-line-2); --n-ink: var(--c-text); border-style: solid; }
 .cfg-node[data-level="2"] { --n-bg: var(--c-accent-soft); --n-line: #9db6d6; --n-ink: var(--c-accent); border-style: solid; }

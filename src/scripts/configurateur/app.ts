@@ -395,7 +395,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       s.style.setProperty("--meter", String(v / 100));
       s.dataset.grade = v >= 70 ? "good" : v >= 40 ? "mid" : "low";
       const lbl = s.querySelector<HTMLElement>(".cfg-layer-label");
-      if (lbl) lbl.title = fill(T.layerScore, { c: tx(CATEGORY_BY_ID.get(cid)!.name, lang), s: v });
+      if (lbl) lbl.title = fill(T.layerTitle, { c: tx(CATEGORY_BY_ID.get(cid)!.name, lang), s: v });
     }
     kickFlow();
     for (const b of BRICKS) {
