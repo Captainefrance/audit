@@ -679,7 +679,13 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     if (opts.message) say(opts.message);
   }
 
+  /** Après un changement, le panneau est reconstruit sous le pointeur immobile : pas d'aperçu
+   *  tant que la souris n'a pas bougé (sinon la carte qui glisse sous elle s'afficherait). */
+  let previewArmed = true;
+  window.addEventListener("pointermove", () => { previewArmed = true; }, { passive: true, signal });
+
   function apply(next: Config, pulseIds: string[], keepPanel = false) {
+    previewArmed = false;
     cfg = next;
     derived = derive(cfg);
     store.set(KEY_CURRENT, cfg);
@@ -984,7 +990,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
           l > 0 ? el("span", { class: "cfg-level-desc", text: tx(b.levels[l - 1].desc, lang) }) : null,
         ),
       );
-      const on = () => l !== cfg.bricks[id].level && preview(next, id);
+      const on = () => previewArmed && l !== cfg.bricks[id].level && preview(next, id);
       const off = () => preview(null);
       card.addEventListener("pointerenter", on, { signal });
       card.addEventListener("pointerleave", off, { signal });

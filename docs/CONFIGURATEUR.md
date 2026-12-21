@@ -26,6 +26,8 @@ Trois modes : **Configurer**, **Analyser** et **Simuler**.
 | `src/scripts/configurateur/pan.ts` | Zoom et déplacement au doigt |
 | `src/scripts/configurateur/tour.ts` | Visite guidée |
 | `src/styles/configurateur.css` | Styles et animations |
+| `scripts/check-en.ts` | Contrôle de la traduction anglaise des données (`npm run check:en`) |
+| `tests/configurateur.spec.ts` | Tests de fumée Playwright (`npm run test:e2e`) |
 
 ## Modèle
 
@@ -236,7 +238,7 @@ Les plafonds s'appliquent en plus : 5 j pour une entité NIS2 importante, 3 j po
 
 **Aides.**
 
-- *Point faible* : la fonction NIST CSF la plus faible, et la brique qui la relève au meilleur rapport gain / coût. Au survol, l'effet est prévisualisé ; au clic, la brique s'ouvre.
+- *Point faible* : la fonction NIST CSF la plus faible, nommée en clair (Organisation, Connaissance du parc, Protection, Détection, Réaction aux incidents, Reprise après incident ; le nom NIST est en info-bulle), et la brique qui la relève au meilleur rapport gain / coût. Au survol, l'effet est prévisualisé ; au clic, la brique s'ouvre.
 - *Référence* : épingle la configuration actuelle. Les écarts restent ensuite affichés à côté de chaque indicateur.
 - *Survol d'un niveau ou d'une correction* : les indicateurs montrent l'écart avant d'appliquer.
 
@@ -375,6 +377,8 @@ Les coûts incluent le personnel et l'infrastructure de base (réseau, serveurs)
 - **Menu et pied de page** : le configurateur y figure. Architecture n'y figure que si la page a du contenu (`architectureLive()` dans `src/lib/architecture.ts`).
 - **Architecture** : sans contenu publié, `/architecture/` redirige vers le configurateur, et sort du sitemap.
 - **Visite guidée** : à la première visite, trois bulles (`src/scripts/configurateur/tour.ts`) montrent le profil, une brique et l'onglet Simuler. Chaque bulle avance quand on fait l'action. Elle n'est montrée qu'une fois (`cfg:tour:v1`).
+- **Mise en page** : deux colonnes (schéma, panneau de 380 px, 340 px sous 1280 px) ; une colonne sous 1200 px ; sous 700 px, les couches s'empilent et la page défile (le cadre ne garde une hauteur fixe que pour la vue réseau). Quand le cadre déborde, un fondu en bas le signale. En simulation sur téléphone, le schéma reste collé en haut et se recadre sur l'étape en cours.
+- **Panneau d'une brique** : ses niveaux, ses options, puis « Rôle dans les attaques » : chaque étape de scénario où elle arrête ou repère l'attaque (face à l'attaquant choisi), à partir de quel niveau, avec quelles autres briques, et si c'est en place.
 - **Chargement** : la vue Couches est rendue au build avec le profil par défaut, et le script la reprend telle quelle. Le panneau et les indicateurs arrivent avec le script.
 
 ## Ajouter une brique
@@ -391,6 +395,12 @@ Les coûts incluent le personnel et l'infrastructure de base (réseau, serveurs)
 - **Interface** : le dictionnaire `en` de `i18n.ts` est typé comme le français ; une clé manquante ne compile pas.
 - **Données** : `tx()` prend le champ `en` d'un texte s'il existe, sinon la traduction indexée par le texte français dans `EN`, sinon le français. Modifier un texte français sans mettre `EN` à jour le fait donc retomber en français dans la version anglaise : à vérifier à chaque modification de données.
 - **Formats** : montants « €145k » en anglais, « 145 k€ » en français.
+- **Pluriels** : dans les gabarits, `{n|singulier|pluriel}` accorde selon la valeur de `n` (1 : singulier), par exemple `{n} étape{n||s}`.
+- **Contrôle** : `npm run check:en` liste les textes français sans traduction (échec) et les entrées de `EN` qui ne correspondent plus à rien (texte français modifié). Les termes identiques dans les deux langues (EDR, SIEM…) sont déclarés tels quels dans `EN`.
+
+## Tests
+
+`npm run build && npm run test:e2e` : chargement sans erreur ni débordement, couches qui tiennent dans le cadre à 1440×900, changement de niveau, vue réseau, simulation jusqu'au verdict, lien de partage, version anglaise ; sur bureau et sur mobile. Un serveur `astro preview` déjà lancé est réutilisé (d'où la reconstruction avant). Pour utiliser un Chromium déjà installé : `PW_CHROMIUM=/chemin/vers/chrome`.
 
 ## Pistes non retenues pour l'instant
 
