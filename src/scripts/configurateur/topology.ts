@@ -32,6 +32,9 @@ const h = (tag: string, cls: string, txt?: string) => {
   return n;
 };
 
+const BADGE_LABEL_EN: Record<string, string> = {
+  patch: "Patch", hardening: "Hardened", encryption: "Encrypted", saasBackup: "Backup", pra: "DRP", cloudSec: "Posture", otMon: "Detection",
+};
 const BADGE_LABEL: Record<string, string> = {
   edr: "EDR", patch: "MAJ", mdm: "MDM", nac: "NAC", hardening: "Durci", mfa: "MFA", encryption: "Chiffré", dlp: "DLP", pra: "PRA", saas: "Tenant", saasBackup: "Sauv.", cloudSec: "Posture", otMon: "Détection",
 };
@@ -170,7 +173,7 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
     }
     g.append(s("g", { class: "topo-mark", transform: `translate(${-w / 2 + 2} ${-H / 2 + 2})` }, s("circle", { r: 9 }), text("", { x: 0, y: 4, "text-anchor": "middle" })));
     for (const b of n.badges ?? []) {
-      const lbl = BADGE_LABEL[b] ?? b;
+      const lbl = (lang === "en" ? BADGE_LABEL_EN[b] : undefined) ?? BADGE_LABEL[b] ?? b;
       const bw = lbl.length * 6.2 + 14;
       const badge = s("g", { class: "topo-badge", "data-badge": b, role: "button" },
         s("rect", { width: bw, height: 16, rx: 8 }),

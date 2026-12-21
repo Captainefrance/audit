@@ -58,7 +58,7 @@ const modes = [
           <button type="button" class="cfg-icon" data-undo aria-label={T.undo} title={`${T.undo} (Ctrl+Z)`} disabled>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5 3.5 9l4 4M4 9h8a4.5 4.5 0 0 1 0 9h-2" /></svg>
           </button>
-          <button type="button" class="cfg-icon" data-redo aria-label={T.redo} title={`${T.redo} (Ctrl+Maj+Z)`} disabled>
+          <button type="button" class="cfg-icon" data-redo aria-label={T.redo} title={`${T.redo} (${lang === "fr" ? "Ctrl+Maj+Z" : "Ctrl+Shift+Z"})`} disabled>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 5 4 4-4 4M16 9H8a4.5 4.5 0 0 0 0 9h2" /></svg>
           </button>
           <button type="button" class="cfg-icon" data-open-saved aria-label={T.saved} title={T.saved}>

@@ -78,9 +78,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const nf = (lang: Lang, d = 0) => new Intl.NumberFormat(lang === "fr" ? "fr-FR" : "en-GB", { maximumFractionDigits: d, minimumFractionDigits: 0 });
 function money(lang: Lang, v: number): string {
   const a = Math.abs(v);
-  if (a >= 1e6) return `${nf(lang, a >= 1e7 ? 0 : 1).format(v / 1e6)} M€`;
-  if (a >= 1e3) return `${nf(lang).format(v / 1e3)} k€`;
-  return `${nf(lang).format(v)} €`;
+  const [n, u] = a >= 1e6 ? [nf(lang, a >= 1e7 ? 0 : 1).format(v / 1e6), "M"] : a >= 1e3 ? [nf(lang).format(v / 1e3), "k"] : [nf(lang).format(v), ""];
+  // Français : « 145 k€ » ; anglais : « €145k ».
+  return lang === "fr" ? `${n} ${u}€` : `€${n}${u}`;
 }
 const mid = (r: Range) => (r[0] + r[1]) / 2;
 const moneyRange = (lang: Lang, r: Range) => (Math.round(r[0]) === Math.round(r[1]) ? money(lang, r[0]) : `${money(lang, r[0])} – ${money(lang, r[1])}`);
@@ -516,7 +516,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   /** Coût par utilisateur, arrondi à 10 € (« 1 590 € »). */
   const perUser = (annual: number) => {
     const v = annual / Math.max(1, cfg.users);
-    return v >= 10000 ? money(lang, v) : `${nf(lang).format(Math.round(v / 10) * 10)} €`;
+    if (v >= 10000) return money(lang, v);
+    const n = nf(lang).format(Math.round(v / 10) * 10);
+    return lang === "fr" ? `${n} €` : `€${n}`;
   };
   const midDays = (d: Derived) => (d.rec.days[0] + d.rec.days[1]) / 2;
   const signed = (v: number, f: (a: number) => string) => `${v > 0 ? "+" : "−"}${f(Math.abs(v))}`;
@@ -1078,7 +1080,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         el("th", { scope: "row", text: tx(c.name, lang) }),
         el("td", {}, meter(sc.byCategory[c.id])),
         el("td", { class: "num", text: String(sc.byCategory[c.id]) }),
-        el("td", { class: "num cfg-muted", text: `${nf(lang).format((sc.weights[c.id] / wsum) * 100)} %` }),
+        el("td", { class: "num cfg-muted", text: `${nf(lang).format((sc.weights[c.id] / wsum) * 100)}${lang === "fr" ? " %" : "%"}` }),
       ));
     const protection = el("details", { class: "cfg-details", open: open("protection"), "data-key": "how:protection" },
       el("summary", { text: `${T.indProtection} · ${sc.global}/100` }),
@@ -1858,7 +1860,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       const dCost = mid(computeTotals(next).annual) - mid(derived.totals.annual);
       const what = f.changes.map((c) => `${tx(BRICK_BY_ID.get(c.brick)!.short, lang)} → ${T.levels[c.min]}`).join(", ");
       const btn = el("button", { type: "button", class: "cfg-fix", "data-key": `simfix:${f.step}:${what}`,
-        text: `${what} · ${dCost >= 0 ? "+" : "−"}${money(lang, Math.abs(dCost))}/an` });
+        text: `${what} · ${dCost >= 0 ? "+" : "−"}${money(lang, Math.abs(dCost))}${T.perYearShort}` });
       btn.addEventListener("click", () => {
         commit(next, { pulseIds: f.changes.map((c) => c.brick) });
         startRun(sc.id);

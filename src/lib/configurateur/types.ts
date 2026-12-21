@@ -6,9 +6,11 @@
 import type { Lang } from "../../i18n";
 export type { Lang };
 
-/** Texte bilingue. L'anglais est facultatif tant que la page n'est publiée qu'en français. */
+import { EN } from "../../data/configurateur/en";
+
+/** Texte bilingue. Sans champ `en`, l'anglais vient du dictionnaire EN (indexé par le français). */
 export type Txt = { fr: string; en?: string };
-export const tx = (t: Txt, lang: Lang): string => t[lang] ?? t.fr;
+export const tx = (t: Txt, lang: Lang): string => (lang === "fr" ? t.fr : t.en ?? EN[t.fr] ?? t.fr);
 
 /** 0 = absent, 1 = basique, 2 = standard, 3 = avancé. */
 export type Level = 0 | 1 | 2 | 3;
