@@ -22,6 +22,7 @@ export async function GET(context: APIContext) {
     same("/news/", pageTranslations.news),
     same("/labo/", pageTranslations.labo),
     same("/configurateur/", pageTranslations.configurateur),
+    same("/outils/", pageTranslations.outils),
   ];
   if (await architectureLive()) pages.push(same("/architecture/", await architectureTranslations()));
 

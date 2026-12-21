@@ -1,0 +1,44 @@
+---
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { getLangStaticPaths, type Lang } from "../../../i18n";
+import { pageTranslations } from "../../../i18n/pages";
+import { ui } from "../../../lib/surface/i18n";
+import "@fontsource/geist-mono/400.css";
+import "@fontsource/geist-mono/500.css";
+import "../../../styles/surface.css";
+
+export const getStaticPaths = getLangStaticPaths;
+const lang = Astro.params.lang as Lang;
+const T = ui(lang);
+---
+
+<BaseLayout title={T.title} description={T.lead} lang={lang} path="/outils/" translations={pageTranslations.outils}>
+  <div class="srf" data-surface data-lang={lang}>
+    <header class="srf-head">
+      <p class="text-sm font-medium text-accent">{T.eyebrow}</p>
+      <h1 class="mt-2 text-3xl font-semibold tracking-tight text-ink sm:text-4xl" tabindex="-1">{T.title}</h1>
+      <p class="mt-4 max-w-2xl text-slate">{T.lead}</p>
+    </header>
+
+    <form class="srf-form" data-form novalidate>
+      <label for="srf-domain">{T.label}</label>
+      <div class="srf-row">
+        <input id="srf-domain" name="domain" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={T.placeholder} required aria-describedby="srf-passive srf-msg" />
+        <button type="submit" data-run>{T.run}</button>
+      </div>
+      <p id="srf-passive" class="srf-note"><i aria-hidden="true"></i>{T.passive}</p>
+      <p id="srf-msg" class="srf-msg" role="status" aria-live="polite" data-msg></p>
+    </form>
+
+    <section class="srf-out" data-out hidden aria-live="polite"></section>
+
+    <footer class="srf-foot">
+      <p>{T.scope}</p>
+      <p>{T.legal}</p>
+    </footer>
+  </div>
+</BaseLayout>
+
+<script>
+  import "../../../scripts/surface/app";
+</script>

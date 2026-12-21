@@ -6,6 +6,7 @@ export const fr = {
   "nav.play.label": "Jouer au Labo SOC",
   "nav.menu": "Menu",
   "nav.labo": "Labo SOC",
+  "nav.tools": "Outils",
   "nav.configurator": "Configurateur",
   "home.eyebrow": "Cybersécurité · architecture du SI",
   "home.h1.before": "La sécurité se joue ",

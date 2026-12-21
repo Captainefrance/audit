@@ -10,4 +10,5 @@ export const pageTranslations = {
   news: ["fr", "en"],
   labo: ["fr", "en"],
   configurateur: ["fr", "en"],
+  outils: ["fr", "en"],
 } as const satisfies Record<string, readonly Lang[]>;

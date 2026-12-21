@@ -8,6 +8,7 @@ export const en: Dict = {
   "nav.play.label": "Play the SOC Lab",
   "nav.menu": "Menu",
   "nav.labo": "SOC Lab",
+  "nav.tools": "Tools",
   "nav.configurator": "Configurator",
   "home.eyebrow": "Cybersecurity · IS architecture",
   "home.h1.before": "Security is built ",

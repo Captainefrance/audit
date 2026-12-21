@@ -14,6 +14,7 @@ export default defineConfig({
     '/a-propos': '/fr/',
     '/architecture': '/fr/architecture/',
     '/configurateur': '/fr/configurateur/',
+    '/outils': '/fr/outils/',
   },
   vite: {
     plugins: [tailwindcss()],
