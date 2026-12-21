@@ -1277,6 +1277,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         el("div", { class: "cfg-req-body" },
           el("p", { class: "cfg-req-title" }, el("span", { class: "cfg-req-ref", text: r.ref }), tx(r.title, lang)),
           st === "org" ? el("p", { class: "cfg-help", text: T.reqOrg }) : el("p", { class: "cfg-needs" }, chips),
+          r.why ? el("p", { class: "cfg-req-why", text: tx(r.why, lang) }) : null,
           action,
         ),
       );
@@ -1284,8 +1285,25 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         li.addEventListener("pointerenter", () => hint(r.needs!.map((n) => n.brick)), { signal });
         li.addEventListener("pointerleave", () => hint(null), { signal });
       }
-      return li;
+      return { li, st, group: r.group };
     });
+    // Référentiel à chapitres : un bloc repliable par chapitre, ouvert s'il reste des mesures à couvrir.
+    const list = f.groups
+      ? el("div", { class: "cfg-chapters" }, f.groups.map((g) => {
+          const mine = items.filter((x) => x.group === g.id);
+          const tech = mine.filter((x) => x.st !== "org");
+          const met = tech.filter((x) => x.st === "met").length;
+          const done = met === tech.length;
+          return el("details", { class: "cfg-chapter", "data-done": String(done), open: done ? undefined : true, "data-key": `ch:${f.id}:${g.id}` },
+            el("summary", {},
+              el("span", { class: "cfg-req-ref", text: g.id }),
+              el("span", { class: "cfg-chapter-title", text: tx(g.title, lang) }),
+              el("span", { class: "cfg-chapter-count", text: tech.length ? `${met}/${tech.length}` : "—" }),
+            ),
+            el("ul", { class: "cfg-reqs" }, mine.map((x) => x.li)),
+          );
+        }))
+      : el("ul", { class: "cfg-reqs" }, items.map((x) => x.li));
     return [
       header(T.frameworks),
       segmented(T.frameworks, "fw", FRAMEWORKS.map((x) => ({ id: x.id, name: tx(x.name, lang) })), frameworkId, (v) => { frameworkId = v; renderPanel("none"); }),
@@ -1293,7 +1311,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         el("p", {}, el("b", { text: `${cov.met}/${cov.total}` }), ` ${T.reqCovered}`),
         el("span", { class: "cfg-cover-bar", style: `--v:${cov.total ? cov.met / cov.total : 0}`, "aria-hidden": "true" }, el("i")),
       ),
-      el("ul", { class: "cfg-reqs" }, items),
+      list,
       el("p", { class: "cfg-help" }, tx(f.source, lang), " ", el("a", { href: f.url, target: "_blank", rel: "noopener", text: T.reqSource })),
       el("p", { class: "cfg-note", text: T.reqDisclaimer }),
     ];

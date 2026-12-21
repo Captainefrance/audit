@@ -887,3 +887,12 @@
 .cfg-path-legend [data-status="detected"] i { background: var(--c-warn); }
 
 .cfg-layer[hidden] { display: none; }
+
+.cfg-req-why { font-size: 0.76rem; line-height: 1.45; color: var(--c-muted); }
+.cfg-chapters { display: grid; gap: 8px; margin-bottom: 12px; }
+.cfg-chapter { border: 1px solid var(--c-line); border-radius: 12px; background: #f8fafc; }
+.cfg-chapter > summary { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px; padding: 9px 12px; cursor: pointer; list-style: none; font-size: 0.85rem; font-weight: 600; color: var(--c-ink); }
+.cfg-chapter > summary::-webkit-details-marker { display: none; }
+.cfg-chapter-count { font-size: 0.78rem; font-weight: 600; color: #b26a00; font-variant-numeric: tabular-nums; }
+.cfg-chapter[data-done="true"] .cfg-chapter-count { color: var(--c-good); }
+.cfg-chapter > .cfg-reqs { margin: 0; padding: 0 8px 8px; }
