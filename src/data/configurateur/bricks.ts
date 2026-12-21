@@ -21,8 +21,11 @@ export const CATEGORIES: readonly CategoryDef[] = [
   { id: "endpoint", name: { fr: "Postes" }, summary: { fr: "Les ordinateurs et téléphones des utilisateurs." }, weight: 1.2 },
   { id: "servers", name: { fr: "Serveurs" }, summary: { fr: "Où tournent les applications." }, weight: 0.8 },
   { id: "data", name: { fr: "Données" }, summary: { fr: "Ce qu'on protège en dernier ressort." }, weight: 1.2 },
+  { id: "cloud", name: { fr: "Cloud et SaaS" }, summary: { fr: "La messagerie, les fichiers et les applications hébergés hors des murs." }, weight: 0.8 },
+  { id: "ot", name: { fr: "Industriel (OT)" }, summary: { fr: "Les automates et la supervision des ateliers." }, weight: 1.2, onlyOt: true },
   { id: "monitoring", name: { fr: "Supervision" }, summary: { fr: "Voir ce qui se passe et réagir." }, weight: 1, transverse: true },
   { id: "resilience", name: { fr: "Résilience" }, summary: { fr: "Tenir et redémarrer après un incident." }, weight: 1, transverse: true },
+  { id: "governance", name: { fr: "Organisation" }, summary: { fr: "Les personnes, les règles et les habitudes : sans elles, les outils ne servent qu'à moitié." }, weight: 1.2, transverse: true },
 ];
 
 export const BRICKS: readonly BrickDef[] = [
@@ -184,7 +187,7 @@ export const BRICKS: readonly BrickDef[] = [
     examples: ["Active Directory", "Microsoft Entra ID", "Okta"],
     levels: [
       L("Annuaire par défaut", "Comptes et droits jamais revus, administrateurs nombreux.", { opex: { perUser: [0, 5] }, fte: 0.05 }),
-      L("Annuaire durci", "Comptes d'administration séparés, droits revus.", { opex: { perUser: [5, 15] }, fte: 0.15 }),
+      L("Annuaire durci", "Comptes d'administration séparés, politique de mots de passe appliquée.", { opex: { perUser: [5, 15] }, fte: 0.15 }),
       L("Gestion des identités (IAM) en tiers", "Cycle de vie automatisé, administration cloisonnée par niveaux.", { opex: { perUser: [20, 45] }, fte: 0.4 }),
     ],
   },
@@ -432,6 +435,152 @@ export const BRICKS: readonly BrickDef[] = [
       L("Reprise à froid", "Les sauvegardes peuvent être restaurées ailleurs, en jours.", { opex: { perUser: [5, 15] } }),
       L("Site de secours tiède", "Infrastructure prête, reprise en quelques heures.", { opex: { fixed: [15000, 40000], perUser: [20, 40] }, fte: 0.1 }),
       L("Actif-actif", "Les deux sites tournent en permanence, bascule immédiate.", { capex: { perUser: [80, 150] }, opex: { perUser: [40, 80] }, fte: 0.3 }),
+    ],
+  },
+
+  // ------------------------------------------------------------------ cloud et SaaS
+  {
+    id: "saas",
+    category: "cloud",
+    name: { fr: "Sécurité du tenant SaaS (Microsoft 365, Google)" },
+    short: { fr: "Tenant SaaS" },
+    role: { fr: "La messagerie et les fichiers en ligne sont la première cible : leurs réglages décident de qui entre et de ce qui sort." },
+    weight: 3,
+    hosting: ["cloud"],
+    examples: ["Microsoft Entra ID", "Microsoft Defender for Cloud Apps", "Google Workspace"],
+    levels: [
+      L("Réglages par défaut", "MFA des administrateurs, partage externe ouvert, journaux d'audit non suivis.", { fte: 0.02 }),
+      L("Tenant durci", "Accès conditionnel, partage externe limité, protocoles anciens coupés, audit activé.", { opex: { perUser: [3, 8] }, fte: 0.08 }),
+      L("Posture surveillée (SSPM)", "Écarts de configuration et règles de messagerie suspectes détectés en continu.", { opex: { perUser: [8, 20] }, fte: 0.15 }),
+    ],
+  },
+  {
+    id: "saasBackup",
+    category: "cloud",
+    name: { fr: "Sauvegarde du SaaS" },
+    short: { fr: "Sauvegarde SaaS" },
+    role: { fr: "L'éditeur garantit sa disponibilité, pas vos données : une suppression ou un chiffrement se répliquent." },
+    weight: 2,
+    hosting: ["cloud"],
+    examples: ["Veeam", "Acronis", "Afi"],
+    levels: [
+      L("Corbeille et rétention natives", "Quelques semaines de rattrapage, sans copie indépendante.", { fte: 0.01 }),
+      L("Sauvegarde tierce", "Messagerie, fichiers et équipes copiés chez un autre fournisseur.", { opex: { perUser: [2, 5] }, fte: 0.03 }),
+      L("Sauvegarde tierce immuable, restaurations testées", "Copies impossibles à effacer, restauration vérifiée.", { opex: { perUser: [4, 9] }, fte: 0.05 }),
+    ],
+  },
+  {
+    id: "cloudSec",
+    category: "cloud",
+    name: { fr: "Sécurité de l'hébergement cloud (IaaS)" },
+    short: { fr: "Cloud IaaS" },
+    role: { fr: "Rôles, stockages et réseaux du cloud : une erreur de réglage suffit à exposer des données." },
+    weight: 2,
+    hosting: ["cloud"],
+    examples: ["Wiz", "Microsoft Defender for Cloud", "Prisma Cloud"],
+    levels: [
+      L("Comptes et rôles de base", "Accès root protégé, rôles larges, peu de contrôle.", { fte: 0.03 }),
+      L("Bonnes pratiques appliquées (CIS)", "Rôles au plus juste, stockages privés par défaut, journaux centralisés.", { opex: { fixed: [3000, 12000] }, fte: 0.1 }),
+      L("CSPM / CNAPP", "Dérives de configuration et chemins d'attaque détectés en continu.", { opex: { fixed: [15000, 60000], perUser: [2, 6] }, fte: 0.2 }),
+    ],
+  },
+
+  // ------------------------------------------------------------------ industriel
+  {
+    id: "otSeg",
+    category: "ot",
+    name: { fr: "Cloisonnement IT / OT" },
+    short: { fr: "Passerelle IT/OT" },
+    role: { fr: "Empêche une attaque du réseau de bureau d'atteindre les automates." },
+    weight: 3,
+    redundancy: true,
+    examples: ["Stormshield SNi", "Fortinet Rugged", "Seclab"],
+    levels: [
+      L("VLAN séparé", "Les ateliers ont leur réseau, mais les flux restent largement ouverts.", { capex: { perSite: [500, 2000] }, fte: 0.03 }),
+      L("Pare-feu industriel + zone tampon", "Seuls les flux utiles passent, par une zone d'échange entre IT et OT.", { capex: { perSite: [6000, 18000] }, opex: { perSite: [800, 2500] }, fte: 0.1 }),
+      L("Flux unidirectionnels, télémaintenance via bastion", "Diode pour la remontée des données, intervenants externes encadrés.", { capex: { perSite: [20000, 60000] }, opex: { perSite: [2000, 6000] }, fte: 0.2 }),
+    ],
+  },
+  {
+    id: "otMon",
+    category: "ot",
+    name: { fr: "Détection industrielle" },
+    short: { fr: "Détection OT" },
+    role: { fr: "Voir ce qui se passe sur les automates, sans perturber la production." },
+    weight: 2,
+    examples: ["Nozomi Networks", "Claroty", "Sentryo (Cisco Cyber Vision)"],
+    levels: [
+      L("Inventaire des automates", "On sait quels équipements tournent et dans quelle version.", { fte: 0.05 }),
+      L("Sonde passive des protocoles industriels", "Commandes anormales et nouveaux équipements repérés.", { capex: { perSite: [15000, 40000] }, opex: { perSite: [3000, 8000] }, fte: 0.15 }),
+      L("Sonde + SOC formé à l'OT", "Alertes industrielles traitées par des analystes qui les comprennent.", { capex: { perSite: [15000, 40000] }, opex: { perSite: [8000, 20000] }, fte: 0.3 }),
+    ],
+  },
+
+  // ------------------------------------------------------------------ organisation
+  {
+    id: "governance",
+    category: "governance",
+    name: { fr: "Pilotage de la sécurité" },
+    short: { fr: "Pilotage" },
+    role: { fr: "Quelqu'un décide, priorise et vérifie : sans pilote, les outils s'accumulent sans cohérence." },
+    weight: 3,
+    levels: [
+      L("Référent sécurité à temps partiel", "Une personne en charge, sans politique écrite.", { fte: 0.1 }),
+      L("RSSI, politique et analyse de risques", "Politique de sécurité validée par la direction, risques identifiés et suivis.", { fte: 0.5 }),
+      L("Audits et tests d'intrusion réguliers", "Mesures vérifiées par des tiers, indicateurs suivis en comité.", { opex: { fixed: [15000, 60000] }, fte: 0.8 }),
+    ],
+  },
+  {
+    id: "awareness",
+    category: "governance",
+    name: { fr: "Sensibilisation des utilisateurs" },
+    short: { fr: "Sensibilisation" },
+    role: { fr: "Un utilisateur qui reconnaît un piège et le signale vaut une alerte de plus." },
+    weight: 3,
+    examples: ["Mantra", "Conscio", "KnowBe4"],
+    levels: [
+      L("Charte et rappel annuel", "Les règles sont écrites, rarement relues.", { fte: 0.02 }),
+      L("Formations et faux hameçonnages réguliers", "Campagnes de test, signalement en un clic.", { opex: { perUser: [8, 20] }, fte: 0.05 }),
+      L("Programme continu et mesuré", "Contenus adaptés aux métiers, taux de signalement suivi, réflexe acquis.", { opex: { perUser: [15, 35] }, fte: 0.1 }),
+    ],
+  },
+  {
+    id: "accessReview",
+    category: "governance",
+    name: { fr: "Gestion des accès (arrivées, départs, revues)" },
+    short: { fr: "Revue des droits" },
+    role: { fr: "Les droits suivent les personnes : un compte de partant ou de prestataire oublié est une porte ouverte." },
+    weight: 2,
+    levels: [
+      L("Départs traités à la main", "Les comptes sont fermés quand on y pense.", { fte: 0.02 }),
+      L("Procédure et revue annuelle", "Départs fermés sous 24 h, droits revus une fois par an.", { fte: 0.08 }),
+      L("Revues trimestrielles, accès temporaires", "Droits revus par les responsables, accès prestataires ouverts à la demande et clos ensuite.", { opex: { perUser: [3, 10] }, fte: 0.15 }),
+    ],
+  },
+  {
+    id: "inventory",
+    category: "governance",
+    name: { fr: "Inventaire et cartographie" },
+    short: { fr: "Inventaire" },
+    role: { fr: "On ne protège pas ce qu'on ignore : services exposés oubliés, serveurs fantômes, flux inconnus." },
+    weight: 2,
+    levels: [
+      L("Liste tenue à la main", "Un tableur, souvent en retard.", { fte: 0.03 }),
+      L("Inventaire automatique + cartographie", "Équipements découverts automatiquement, flux et dépendances dessinés.", { opex: { perUser: [2, 6] }, fte: 0.08 }),
+      L("Surface d'attaque suivie en continu", "Actifs exposés sur Internet découverts et rapprochés de l'inventaire.", { opex: { fixed: [8000, 30000] }, fte: 0.12 }),
+    ],
+  },
+  {
+    id: "crisis",
+    category: "governance",
+    name: { fr: "Gestion de crise et réponse à incident" },
+    short: { fr: "Gestion de crise" },
+    role: { fr: "Le jour de l'attaque, savoir qui décide, qui appeler et quoi couper fait gagner des jours." },
+    weight: 2,
+    levels: [
+      L("Contacts d'urgence connus", "Numéros de l'assureur, du prestataire et de l'ANSSI notés quelque part.", { fte: 0.01 }),
+      L("Plan de crise et exercice annuel", "Cellule de crise désignée, rôles et communication préparés.", { opex: { fixed: [3000, 12000] }, fte: 0.05 }),
+      L("Contrat de réponse à incident, exercices réguliers", "Équipe d'intervention mobilisable en quelques heures, crises simulées plusieurs fois par an.", { opex: { fixed: [15000, 50000] }, fte: 0.1 }),
     ],
   },
 ];

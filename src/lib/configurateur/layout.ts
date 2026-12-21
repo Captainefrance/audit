@@ -41,6 +41,9 @@ export function shownNodes(c: Config, forced?: ReadonlySet<string>): Set<string>
     else if (n.id === "remoteUsers") v = on(c, "remote");
     else if (n.id === "branches") v = c.sites > 1;
     else if (n.id === "dmz") v = c.risk.exposure !== "low" || on(c, "waf") || on(c, "ddos");
+    else if (n.id === "cloudApps") v = c.risk.cloud !== "low" || on(c, "saas") || on(c, "saasBackup");
+    else if (n.id === "iaas") v = c.risk.cloud === "high" || on(c, "cloudSec");
+    else if (n.id === "plc") v = c.risk.ot;
     else v = true;
     if (v || forced?.has(n.id)) s.add(n.id);
   }

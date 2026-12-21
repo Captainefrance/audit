@@ -33,7 +33,7 @@ const h = (tag: string, cls: string, txt?: string) => {
 };
 
 const BADGE_LABEL: Record<string, string> = {
-  edr: "EDR", patch: "MAJ", mdm: "MDM", nac: "NAC", hardening: "Durci", mfa: "MFA", encryption: "Chiffré", dlp: "DLP", pra: "PRA",
+  edr: "EDR", patch: "MAJ", mdm: "MDM", nac: "NAC", hardening: "Durci", mfa: "MFA", encryption: "Chiffré", dlp: "DLP", pra: "PRA", saas: "Tenant", saasBackup: "Sauv.", cloudSec: "Posture", otMon: "Détection",
 };
 /** Où mène un clic sur un nœud fixe. */
 const FIXED_TARGET: Record<string, { brick?: string; cat?: string }> = {
@@ -41,6 +41,9 @@ const FIXED_TARGET: Record<string, { brick?: string; cat?: string }> = {
   dmz: { brick: "waf" },
   remoteUsers: { brick: "remote" },
   branches: { brick: "wan" },
+  cloudApps: { brick: "saas" },
+  iaas: { brick: "cloudSec" },
+  plc: { brick: "otMon" },
 };
 
 export interface Tip { title: string; lines: string[]; warn?: string }
@@ -88,7 +91,7 @@ export function createTopology(host: HTMLElement, hk: TopologyHooks) {
   const flowEls = new Map<string, SVGPathElement>();
   const zoneEls = new Map<ZoneId, { rect: SVGElement; label: SVGElement }>();
   const cellEls = new Map<string, SVGElement>();
-  const catOf = (n: TopoNode) => (n.brick ? BRICK_BY_ID.get(n.brick)!.category : n.id === "postes" ? "endpoint" : n.id === "dmz" || n.id === "branches" ? "perimeter" : "");
+  const catOf = (n: TopoNode) => (n.brick ? BRICK_BY_ID.get(n.brick)!.category : n.id === "postes" ? "endpoint" : n.id === "dmz" || n.id === "branches" ? "perimeter" : n.id === "cloudApps" || n.id === "iaas" ? "cloud" : n.id === "plc" ? "ot" : "");
 
   const svg = s("svg", { class: "topo", role: "group", "aria-label": hk.legend.title }) as SVGSVGElement;
 

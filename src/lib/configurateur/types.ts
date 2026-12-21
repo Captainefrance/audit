@@ -23,8 +23,11 @@ export type CategoryId =
   | "endpoint"
   | "servers"
   | "data"
+  | "cloud"
+  | "ot"
   | "monitoring"
-  | "resilience";
+  | "resilience"
+  | "governance";
 
 export interface CategoryDef {
   id: CategoryId;
@@ -35,6 +38,8 @@ export interface CategoryDef {
   transverse?: boolean;
   /** Poids de base dans le score global (avant profil de risque). */
   weight: number;
+  /** Couche présente seulement si l'entreprise a des ateliers industriels (`risk.ot`). */
+  onlyOt?: boolean;
 }
 
 /** Coûts d'une brique à un niveau donné. Montants en euros, fourchette [min, max]. */
@@ -87,6 +92,12 @@ export interface RiskProfile {
   sensitivity: Grade;
   exposure: Grade;
   nis2: Nis2;
+  /** Part du cloud et du SaaS dans le système d'information. */
+  cloud: Grade;
+  /** Ateliers ou équipements industriels (automates, supervision) reliés au réseau. */
+  ot: boolean;
+  /** Exploitation confiée à un prestataire (infogérance). */
+  outsourced: boolean;
 }
 
 export interface BrickState {

@@ -625,7 +625,7 @@
 
 /* ------------------------------------------------------------------ panneau */
 .cfg-panel { position: relative; overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--c-line); background: var(--c-surface); }
-.cfg-view { display: grid; gap: 14px; padding: 18px 20px 28px; }
+.cfg-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px 20px 28px; }
 .cfg-view-head { display: grid; gap: 4px; }
 .cfg-view-head h2 { color: var(--c-ink); font-size: 1.15rem; font-weight: 600; letter-spacing: -0.015em; outline: none; }
 .cfg-back { display: inline-flex; align-items: center; gap: 4px; justify-self: start; margin: -4px 0 4px -6px; padding: 4px 8px 4px 4px; border: 0; border-radius: 6px; background: none; color: var(--c-muted); font-size: 0.82rem; cursor: pointer; }
@@ -698,7 +698,7 @@
 .cfg-field { display: grid; gap: 6px; }
 .cfg-field--inline { grid-template-columns: 1fr auto; align-items: center; }
 .cfg-field-label { font-size: 0.8rem; font-weight: 600; color: var(--c-ink); }
-.cfg-seg { display: flex; padding: 3px; gap: 2px; border-radius: 10px; background: #eef2f6; }
+.cfg-seg { display: flex; flex-wrap: wrap; padding: 3px; gap: 2px; border-radius: 10px; background: #eef2f6; }
 .cfg-seg--wrap { flex-wrap: wrap; }
 .cfg-seg label { flex: 1 1 auto; position: relative; }
 .cfg-seg input { position: absolute; opacity: 0; pointer-events: none; }
@@ -885,3 +885,5 @@
 .cfg-path-legend i { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; font-style: normal; font-size: 0.6rem; font-weight: 700; color: #fff; background: var(--c-low); }
 .cfg-path-legend [data-status="blocked"] i { background: var(--c-good); }
 .cfg-path-legend [data-status="detected"] i { background: var(--c-warn); }
+
+.cfg-layer[hidden] { display: none; }

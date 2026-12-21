@@ -16,6 +16,7 @@ import { fill, ui, type UiDict } from "../../lib/configurateur/i18n";
 import {
   DEFAULT_ASSUMPTIONS,
   brickCost,
+  catOn,
   configFromPreset,
   defaultConfig,
   issues as computeIssues,
@@ -27,9 +28,9 @@ import {
   totals as computeTotals,
   type Issue,
 } from "../../lib/configurateur/model";
-import { SCENARIOS, TECHNIQUES, TECHNIQUE_NAMES, techniqueUrl, type Defense, type Scenario } from "../../data/configurateur/attacks";
+import { SCENARIOS, scenariosFor, TECHNIQUES, TECHNIQUE_NAMES, techniqueUrl, type Defense, type Scenario } from "../../data/configurateur/attacks";
 import { ATTACKERS, adjust, evaluate, type Attacker, type Run, type StepResult } from "../../lib/configurateur/attack";
-import { FNS, FRAMEWORKS, RECOVERY_PRA, coverage, optimize, reqStatus, satisfy, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
+import { FNS, FRAMEWORKS, RECOVERY_CRISIS, RECOVERY_PRA, coverage, optimize, reqStatus, satisfy, formatDays, functions, recovery, resistance, weakness, type Weakness } from "../../lib/configurateur/indicators";
 import type { AttackMark } from "./topology";
 import { tx, type BrickDef, type CategoryId, type Config, type Hosting, type Lang, type Level, type Range, type Redundancy } from "../../lib/configurateur/types";
 
@@ -253,6 +254,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       case "branches": return { title: fill(T.nodeBranches, { n: cfg.sites - 1 }), lines: [lvl("wan")] };
       case "remoteUsers": return { title: T.nodeRemote, lines: [lvl("remote"), lvl("mfa")] };
       case "dmz": return { title: T.nodeDmz, lines: [lvl("waf"), lvl("ddos")] };
+      case "cloudApps": return { title: T.nodeSaas, lines: [lvl("saas"), lvl("saasBackup")] };
+      case "iaas": return { title: T.nodeIaas, lines: [lvl("cloudSec")] };
+      case "plc": return { title: T.nodePlc, lines: [lvl("otSeg"), lvl("otMon")] };
       default: return null;
     }
   }
@@ -351,6 +355,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     topology.paint({ cfg: c, warned, selected, preview: previewId, focusCat });
     canvas.querySelector<HTMLElement>(".cfg-map")!.dataset.focus = focusCat ?? "";
     for (const [cid, s] of layerEls) {
+      s.hidden = !catOn(c, cid);
       s.classList.toggle("is-focus", cid === focusCat);
       const v = d.score.byCategory[cid];
       s.style.setProperty("--meter", String(v / 100));
@@ -802,7 +807,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       ),
       svgIcon(ICON_NEXT),
     );
-    const rows = CATEGORIES.map((c) => {
+    const rows = CATEGORIES.filter((c) => catOn(cfg, c.id)).map((c) => {
       const bs = bricksOf(c.id);
       const on = bs.filter((b) => cfg.bricks[b.id].level > 0).length;
       const warn = derived.issues.some((i) => BRICK_BY_ID.get(i.rule.brick)!.category === c.id);
@@ -838,6 +843,8 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     const setRisk = <K extends keyof Config["risk"]>(k: K, v: Config["risk"][K]) => {
       const next = clone(cfg);
       next.risk[k] = v;
+      // Plus d'ateliers : la couche industrielle disparaît, ses briques avec.
+      if (k === "ot" && !v) for (const b of bricksOf("ot")) next.bricks[b.id] = { ...next.bricks[b.id], level: 0 };
       commit(next);
     };
     // Utilisateurs : curseur logarithmique (1 → 20 000) + saisie directe.
@@ -888,6 +895,9 @@ function mount(root: HTMLElement, signal: AbortSignal) {
         field(T.sensitivity, segmented(T.sensitivity, "sens", opts(GRADES), cfg.risk.sensitivity, (v) => setRisk("sensitivity", v)), T.sensitivityHelp),
         field(T.exposure, segmented(T.exposure, "expo", opts(GRADES), cfg.risk.exposure, (v) => setRisk("exposure", v)), T.exposureHelp),
         field(T.nis2, segmented(T.nis2, "nis2", opts(NIS2), cfg.risk.nis2, (v) => setRisk("nis2", v)), T.nis2Help),
+        field(T.cloudShare, segmented(T.cloudShare, "cloud", opts(GRADES), cfg.risk.cloud, (v) => setRisk("cloud", v)), T.cloudShareHelp),
+        field(T.otLabel, segmented(T.otLabel, "ot", [{ id: "no", name: T.no }, { id: "yes", name: T.yes }], cfg.risk.ot ? "yes" : "no", (v) => setRisk("ot", v === "yes")), T.otHelp),
+        field(T.outsourcedLabel, segmented(T.outsourcedLabel, "outsourced", [{ id: "no", name: T.no }, { id: "yes", name: T.yes }], cfg.risk.outsourced ? "yes" : "no", (v) => setRisk("outsourced", v === "yes")), T.outsourcedHelp),
         el("p", { class: "cfg-note", text: T.riskNote }),
       ),
     ];
@@ -1049,7 +1059,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
 
     // Protection
     const parts = targetParts(cfg).filter((p) => p.value > 0);
-    const catRows = CATEGORIES.map((c) =>
+    const catRows = CATEGORIES.filter((c) => catOn(cfg, c.id)).map((c) =>
       el("tr", {},
         el("th", { scope: "row", text: tx(c.name, lang) }),
         el("td", {}, meter(sc.byCategory[c.id])),
@@ -1096,12 +1106,15 @@ function mount(root: HTMLElement, signal: AbortSignal) {
     // Reprise
     const traceText = (t: (typeof d.rec.trace)[number]) =>
       t.key === "base" ? fill(T.recBase, { l: levelName(BRICK_BY_ID.get("backup")!, t.level), d: formatDays(t.days, lang) })
+      : t.key === "identity" ? fill(T.recIdentity, { l: levelName(BRICK_BY_ID.get("idp")!, t.level), d: formatDays(t.days, lang) })
+      : t.key === "crisis" ? fill(T.recCrisis, { l: levelName(BRICK_BY_ID.get("crisis")!, t.level), k: nf(lang, 2).format(RECOVERY_CRISIS[t.level]), d: formatDays(t.days, lang) })
       : t.key === "pra" ? fill(T.recPra, { l: levelName(BRICK_BY_ID.get("pra")!, t.level), k: nf(lang, 2).format(RECOVERY_PRA[t.level]), d: formatDays(t.days, lang) })
       : fill(T.recDr, { l: levelName(BRICK_BY_ID.get("drsite")!, t.level), d: formatDays(t.days, lang) });
     const recoveryBox = el("details", { class: "cfg-details", open: open("recovery"), "data-key": "how:recovery" },
       el("summary", { text: `${T.indRecovery} · ${formatDays(d.rec.days, lang)}` }),
       el("p", { class: "cfg-help", text: T.howRecText }),
       el("ol", { class: "cfg-trace" }, d.rec.trace.map((t) => el("li", { text: traceText(t) }))),
+      el("p", { class: "cfg-help" }, el("b", { text: T.recRpoTitle }), " ", d.rec.rpo ? fill(T.recRpo, { d: formatDays(d.rec.rpo, lang) }) : T.recRpoNone),
       el("p", { class: "cfg-help", text: fill(T.howRecGoal, { v: formatDays([d.rec.goal, d.rec.goal], lang).replace("≈ ", "") }) }),
       cfg.bricks.drsite.level >= 2 && cfg.bricks.backup.level < 2 ? el("p", { class: "cfg-help", text: T.howRecDrNeedsBackup }) : null,
     );
@@ -1488,7 +1501,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
       el("p", { class: "cfg-lead", text: T.simLead }),
       field(T.attacker, segmented(T.attacker, "attacker", ATTACKERS.map((a) => ({ id: a, name: cap(T[`attacker_${a}`]) })), attacker, setAttacker), T[`attackerHelp_${attacker}`]),
       el("div", { class: "cfg-list" },
-        SCENARIOS.map((sc) => el("button", {
+        scenariosFor(cfg).map((sc) => el("button", {
           type: "button", class: "cfg-row cfg-row--tall", "data-key": `run:${sc.id}`,
           onclick: () => { go({ kind: "run", id: sc.id }); startRun(sc.id); },
         },
@@ -1686,7 +1699,7 @@ function mount(root: HTMLElement, signal: AbortSignal) {
   root.classList.add("is-ready");
   // Lien profond depuis le Labo ou la Veille : ?sim=<scénario> lance la simulation.
   const deep = new URLSearchParams(location.search).get("sim") ?? pendingDeep;
-  if (deep && SCENARIOS.some((x) => x.id === deep)) {
+  if (deep && scenariosFor(cfg).some((x) => x.id === deep)) {
     // Le montage peut être rejoué aussitôt (chargement puis astro:page-load) : on lance sur le dernier.
     pendingDeep = deep;
     history.replaceState(history.state, "", location.pathname);

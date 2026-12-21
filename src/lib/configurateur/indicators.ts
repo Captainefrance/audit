@@ -7,27 +7,32 @@
  * Fonctions pures. Règles décrites dans docs/CONFIGURATEUR.md.
  */
 import { BRICKS, BRICK_BY_ID } from "../../data/configurateur/bricks";
-import { SCENARIOS } from "../../data/configurateur/attacks";
+import { scenariosFor } from "../../data/configurateur/attacks";
 import { evaluate, type Attacker, type Run } from "./attack";
 import { FRAMEWORKS, type Framework, type Requirement } from "../../data/configurateur/frameworks";
-import { effectiveCoverage, issues as computeIssues, redundancyShare, score as scoreFull, totals, type Issue } from "./model";
+import { brickOn, effectiveCoverage, issues as computeIssues, redundancyShare, score as scoreFull, totals, type Issue } from "./model";
 import type { Config, Level, Range } from "./types";
 
 // ------------------------------------------------------------------ fonctions NIST CSF
 
-export type Fn = "protect" | "detect" | "respond" | "recover";
-export const FNS: readonly Fn[] = ["protect", "detect", "respond", "recover"];
+/** Les six fonctions du NIST CSF 2.0. */
+export type Fn = "govern" | "identify" | "protect" | "detect" | "respond" | "recover";
+export const FNS: readonly Fn[] = ["govern", "identify", "protect", "detect", "respond", "recover"];
 
 /** Part de chaque brique dans chaque fonction (le reste de son poids va aux autres fonctions). */
 export const FN_SHARE: Record<string, Partial<Record<Fn, number>>> = {
   firewall: { protect: 1 }, mailsec: { protect: 0.7, detect: 0.3 }, webfilter: { protect: 1 }, waf: { protect: 1 }, ddos: { protect: 1 },
-  wan: { protect: 0.5, recover: 0.5 }, switch: { protect: 1 }, segmentation: { protect: 0.8, respond: 0.2 }, wifi: { protect: 1 }, nac: { protect: 0.7, detect: 0.3 },
+  wan: { protect: 0.5, recover: 0.5 }, switch: { protect: 1 }, segmentation: { protect: 0.8, respond: 0.2 }, wifi: { protect: 1 }, nac: { identify: 0.3, protect: 0.5, detect: 0.2 },
   idp: { protect: 1 }, mfa: { protect: 1 }, remote: { protect: 1 }, bastion: { protect: 0.7, detect: 0.3 },
-  edr: { protect: 0.3, detect: 0.4, respond: 0.3 }, patch: { protect: 1 }, mdm: { protect: 0.8, respond: 0.2 },
+  edr: { protect: 0.3, detect: 0.4, respond: 0.3 }, patch: { identify: 0.3, protect: 0.7 }, mdm: { identify: 0.2, protect: 0.6, respond: 0.2 },
   compute: { protect: 0.5, recover: 0.5 }, hardening: { protect: 1 },
   backup: { recover: 1 }, encryption: { protect: 1 }, dlp: { protect: 0.6, detect: 0.4 },
   logs: { detect: 0.8, respond: 0.2 }, siem: { detect: 0.7, respond: 0.3 }, soc: { detect: 0.4, respond: 0.6 }, ndr: { detect: 0.8, respond: 0.2 },
   pra: { respond: 0.3, recover: 0.7 }, drsite: { recover: 1 },
+  saas: { protect: 0.7, detect: 0.3 }, saasBackup: { recover: 1 }, cloudSec: { identify: 0.3, protect: 0.5, detect: 0.2 },
+  otSeg: { protect: 1 }, otMon: { identify: 0.4, detect: 0.6 },
+  governance: { govern: 1 }, awareness: { protect: 0.6, detect: 0.4 }, accessReview: { govern: 0.3, protect: 0.7 },
+  inventory: { identify: 1 }, crisis: { respond: 0.7, recover: 0.3 },
 };
 
 export function functions(c: Config, list: Issue[] = computeIssues(c)): Record<Fn, number> {
@@ -36,6 +41,7 @@ export function functions(c: Config, list: Issue[] = computeIssues(c)): Record<F
     let num = 0;
     let den = 0;
     for (const b of BRICKS) {
+      if (!brickOn(c, b.id)) continue;
       const w = b.weight * (FN_SHARE[b.id]?.[f] ?? 0);
       if (!w) continue;
       num += w * effectiveCoverage(c, list, b.id);
@@ -64,7 +70,7 @@ export interface Resistance {
 }
 
 export function resistance(c: Config, attacker: Attacker, target: number): Resistance {
-  const runs = SCENARIOS.map((sc) => ({ id: sc.id, run: evaluate(c, sc, attacker) }));
+  const runs = scenariosFor(c).map((sc) => ({ id: sc.id, run: evaluate(c, sc, attacker) }));
   const blocked = runs.filter((r) => r.run.outcome === "blocked").length;
   const contained = runs.filter((r) => r.run.outcome === "contained").length;
   return { runs, blocked, contained, value: blocked + contained / 2, total: runs.length, goal: Math.max(1, Math.round((runs.length * target) / 100)) };
@@ -78,14 +84,28 @@ export const RECOVERY_BASE: Record<Level, Range> = { 0: [30, 60], 1: [21, 28], 2
 export const RECOVERY_PRA: Record<Level, number> = { 0: 1, 1: 0.85, 2: 0.6, 3: 0.4 };
 /** Site de secours (si sauvegardes au moins 3-2-1) : délai plafonné, en jours. */
 export const RECOVERY_DR: Partial<Record<Level, Range>> = { 2: [1, 2], 3: [0.08, 0.17] };
+/**
+ * Reconstruction de l'annuaire, en jours ajoutés : après un rançongiciel, c'est souvent le goulet.
+ * Un annuaire cloisonné par niveaux se reconstruit vite ; un annuaire par défaut doit être refait.
+ * Le site de secours ne l'évite pas : il réplique aussi l'annuaire compromis.
+ */
+export const RECOVERY_IDENTITY: Record<Level, Range> = { 0: [5, 10], 1: [3, 7], 2: [1, 3], 3: [0.25, 0.5] };
+/** Gestion de crise : décisions plus rapides, intervenants mobilisés. */
+export const RECOVERY_CRISIS: Record<Level, number> = { 0: 1, 1: 0.95, 2: 0.85, 3: 0.7 };
+/** Perte de données maximale (RPO), en jours, selon les sauvegardes ; un site de secours la réduit. */
+export const RPO_BACKUP: Record<Level, Range | null> = { 0: null, 1: [1, 7], 2: [0.5, 1], 3: [0.25, 1] };
+export const RPO_DR: Partial<Record<Level, Range>> = { 2: [0.04, 0.25], 3: [0.003, 0.02] };
 
 export interface Recovery {
+  /** Durée d'arrêt (RTO), en jours. */
   days: Range;
+  /** Perte de données maximale (RPO), en jours ; null : rien n'est récupérable. */
+  rpo: Range | null;
   /** Délai visé pour ce profil, en jours. */
   goal: number;
   ok: boolean;
   /** Étapes du calcul, pour « Comment c'est calculé ». */
-  trace: { key: "base" | "pra" | "dr"; level: Level; days: Range }[];
+  trace: { key: "base" | "identity" | "pra" | "crisis" | "dr"; level: Level; days: Range }[];
 }
 
 export function recoveryGoal(c: Pick<Config, "risk">): number {
@@ -101,20 +121,35 @@ export function recovery(c: Config): Recovery {
   const bk = c.bricks.backup.level;
   const pra = c.bricks.pra.level;
   const dr = c.bricks.drsite.level;
+  const idp = c.bricks.idp.level;
+  const cr = c.bricks.crisis.level;
   let days: Range = RECOVERY_BASE[bk];
   const trace: Recovery["trace"] = [{ key: "base", level: bk, days }];
+  const id = RECOVERY_IDENTITY[idp];
+  days = [days[0] + id[0], days[1] + id[1]];
+  trace.push({ key: "identity", level: idp, days });
   if (pra) {
     const k = RECOVERY_PRA[pra];
     days = [days[0] * k, days[1] * k];
     trace.push({ key: "pra", level: pra, days });
   }
+  if (cr) {
+    const k = RECOVERY_CRISIS[cr];
+    days = [days[0] * k, days[1] * k];
+    trace.push({ key: "crisis", level: cr, days });
+  }
   const cap = RECOVERY_DR[dr];
   if (cap && bk >= 2) {
-    days = [Math.min(days[0], cap[0]), Math.min(days[1], cap[1])];
+    const k = RECOVERY_CRISIS[cr];
+    // La bascule ne dispense pas de nettoyer l'annuaire répliqué.
+    days = [Math.min(days[0], Math.max(cap[0], id[0] * k)), Math.min(days[1], Math.max(cap[1], id[1] * k))];
     trace.push({ key: "dr", level: dr, days });
   }
+  const base = RPO_BACKUP[bk];
+  const drRpo = bk >= 2 ? RPO_DR[dr] : undefined;
+  const rpo = drRpo ?? base;
   const goal = recoveryGoal(c);
-  return { days, goal, ok: days[1] <= goal, trace };
+  return { days, rpo, goal, ok: days[1] <= goal, trace };
 }
 
 /** Écriture d'un délai : heures, jours, semaines ou mois. */
@@ -144,6 +179,7 @@ export function weakness(c: Config, list: Issue[] = computeIssues(c)): Weakness 
   let best: Weakness["fix"];
   let bestRatio = 0;
   for (const b of BRICKS) {
+    if (!brickOn(c, b.id)) continue;
     if ((FN_SHARE[b.id]?.[fn] ?? 0) < 0.5) continue; // une brique dont c'est le rôle principal
     const lvl = c.bricks[b.id].level;
     if (lvl >= 3) continue;
@@ -221,6 +257,7 @@ export function optimize(c: Config, budget: number, attacker: Attacker): Plan {
   const step = (dir: -1 | 1) => {
     let best: { cfg: Config; cost: number; val: number; ratio: number } | null = null;
     for (const b of BRICKS) {
+      if (!brickOn(cur, b.id)) continue;
       const lvl = cur.bricks[b.id].level;
       const to = lvl + dir;
       if (to < 0 || to > 3) continue;

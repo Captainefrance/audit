@@ -61,7 +61,14 @@ export const fteScale = (users: number) => Math.max(0.2, 0.6 * Math.pow(users / 
 
 // ------------------------------------------------------------------ état
 
-export const blankRisk = (): RiskProfile => ({ sector: "services", sensitivity: "medium", exposure: "medium", nis2: "none" });
+export const blankRisk = (): RiskProfile => ({ sector: "services", sensitivity: "medium", exposure: "medium", nis2: "none", cloud: "medium", ot: false, outsourced: false });
+
+/** Une couche (ou une brique) s'applique-t-elle à cette entreprise ? La couche industrielle n'existe qu'avec des ateliers. */
+export const catOn = (c: Pick<Config, "risk">, id: CategoryId) => !CATEGORIES.find((x) => x.id === id)?.onlyOt || c.risk.ot;
+export const brickOn = (c: Pick<Config, "risk">, id: string) => catOn(c, BRICK_BY_ID.get(id)!.category);
+
+/** Score maximal : aucune organisation n'est protégée à 100 %. */
+export const SCORE_CAP = 95;
 
 export function configFromPreset(p: Preset, assumptions: Assumptions = DEFAULT_ASSUMPTIONS): Config {
   const bricks: Record<string, BrickState> = {};
@@ -94,8 +101,8 @@ export function normalize(raw: unknown): Config | null {
     v: 1,
     users: clampInt(c.users, 1, 200000, base.users),
     sites: clampInt(c.sites, 1, 500, base.sites),
-    risk: { ...base.risk, ...c.risk },
-    bricks,
+    risk: { ...blankRisk(), ...c.risk },
+    bricks: c.risk?.ot ? bricks : Object.fromEntries(Object.entries(bricks).map(([id, s]) => [id, brickOn({ risk: { ...blankRisk(), ...c.risk } }, id) ? s : { ...s, level: 0 as Level }])),
     assumptions: {
       fteCost: clampInt(c.assumptions?.fteCost, 20000, 300000, DEFAULT_ASSUMPTIONS.fteCost),
       amortYears: clampInt(c.assumptions?.amortYears, 1, 10, DEFAULT_ASSUMPTIONS.amortYears),
@@ -178,6 +185,7 @@ export function totals(c: Config): Totals {
   const byCategory = {} as Record<CategoryId, BrickCost>;
   for (const cat of CATEGORIES) byCategory[cat.id] = { capex: zero, opex: zero, fte: 0, annual: zero, tools: zero };
   for (const b of BRICKS) {
+    if (!brickOn(c, b.id)) continue;
     const k = brickCost(b, c.bricks[b.id], c);
     const t = byCategory[b.category];
     byCategory[b.category] = {
@@ -229,7 +237,14 @@ export function categoryWeights(r: RiskProfile): Record<CategoryId, number> {
   if (r.sector === "finance") { w.access += 0.3; w.monitoring += 0.3; }
   if (r.sector === "industry") { w.network += 0.4; w.resilience += 0.3; }
   if (r.sector === "commerce") w.perimeter += 0.2;
-  if (r.nis2 !== "none") { w.monitoring += r.nis2 === "essential" ? 0.4 : 0.2; w.resilience += r.nis2 === "essential" ? 0.3 : 0.15; }
+  if (r.nis2 !== "none") { w.monitoring += r.nis2 === "essential" ? 0.4 : 0.2; w.resilience += r.nis2 === "essential" ? 0.3 : 0.15; w.governance += r.nis2 === "essential" ? 0.4 : 0.2; }
+  // Plus le SI est dans le cloud, plus ses réglages comptent, et moins le réseau des bureaux.
+  w.cloud += 0.8 * g[r.cloud];
+  w.perimeter -= 0.2 * g[r.cloud];
+  w.network -= 0.2 * g[r.cloud];
+  if (r.sector === "industry") w.ot += 0.3;
+  // Exploitation confiée à un prestataire : ses accès et leur contrôle deviennent centraux.
+  if (r.outsourced) { w.access += 0.2; w.governance += 0.2; }
   return w;
 }
 
@@ -256,6 +271,7 @@ export interface Score {
 export function score(c: Config, list = issues(c)): Score {
   const byCategory = {} as Record<CategoryId, number>;
   for (const cat of CATEGORIES) {
+    if (!catOn(c, cat.id)) { byCategory[cat.id] = 0; continue; }
     const bs = bricksOf(cat.id);
     const wsum = bs.reduce((s, b) => s + b.weight, 0);
     let v = bs.reduce((s, b) => s + b.weight * effectiveCoverage(c, list, b.id), 0) / wsum;
@@ -263,8 +279,9 @@ export function score(c: Config, list = issues(c)): Score {
     byCategory[cat.id] = Math.round(v * 100);
   }
   const weights = categoryWeights(c.risk);
+  for (const cat of CATEGORIES) if (!catOn(c, cat.id)) weights[cat.id] = 0;
   const wsum = Object.values(weights).reduce((a, b) => a + b, 0);
-  const global = Math.round(CATEGORIES.reduce((s, cat) => s + weights[cat.id] * byCategory[cat.id], 0) / wsum);
+  const global = Math.min(SCORE_CAP, Math.round(CATEGORIES.reduce((s, cat) => s + weights[cat.id] * byCategory[cat.id], 0) / wsum));
   return { global, target: target(c), byCategory, weights };
 }
 

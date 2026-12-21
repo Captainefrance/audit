@@ -13,7 +13,7 @@ export const NODE = { w: 132, h: 42 } as const;
 
 /** Bandes horizontales du haut du schéma, de l'extérieur vers le cœur du réseau. */
 export type BandId = "top" | "edge" | "perim" | "core";
-export type ZoneId = "users" | "servers" | "dmz" | "admin" | "data";
+export type ZoneId = "users" | "servers" | "dmz" | "admin" | "data" | "ot";
 
 export type Slot =
   | { band: BandId; x: number }
@@ -38,7 +38,9 @@ export interface TopoNode {
 /** Ordre de déclaration = ordre d'empilement dans une zone ou dans la colonne de droite. */
 export const NODES: readonly TopoNode[] = [
   { id: "internet", label: { fr: "Internet" }, slot: { band: "top", x: 500 }, w: 150, kind: "cloud" },
-  { id: "attacker", label: { fr: "Attaquant" }, slot: { band: "top", x: 830 }, w: 120, kind: "attacker", simOnly: true },
+  { id: "cloudApps", label: { fr: "Cloud et SaaS" }, slot: { band: "top", x: 690 }, w: 140, kind: "cloud", badges: ["saas", "saasBackup"] },
+  { id: "iaas", label: { fr: "Hébergement cloud" }, slot: { band: "top", x: 870 }, w: 150, kind: "cloud", badges: ["cloudSec"] },
+  { id: "attacker", label: { fr: "Attaquant" }, slot: { band: "top", x: 1040 }, w: 120, kind: "attacker", simOnly: true },
   { id: "remoteUsers", label: { fr: "Télétravailleurs" }, slot: { band: "top", x: 130 }, kind: "host" },
   { id: "branches", label: { fr: "Autres sites" }, slot: { band: "top", x: 306 }, w: 120, kind: "host" },
   { id: "mailsec", brick: "mailsec", slot: { band: "edge", x: 320 } },
@@ -57,6 +59,8 @@ export const NODES: readonly TopoNode[] = [
   { id: "dmz", label: { fr: "Services exposés" }, slot: { zone: "dmz" }, w: 128, kind: "host" },
   { id: "bastion", brick: "bastion", slot: { zone: "admin" }, w: 120 },
   { id: "backup", brick: "backup", slot: { zone: "data" }, badges: ["encryption", "dlp"] },
+  { id: "otgw", brick: "otSeg", slot: { zone: "ot" } },
+  { id: "plc", label: { fr: "Automates" }, slot: { zone: "ot" }, w: 132, kind: "host", badges: ["otMon"] },
   { id: "logs", brick: "logs", slot: { side: true }, w: 120 },
   { id: "siem", brick: "siem", slot: { side: true }, w: 120 },
   { id: "soc", brick: "soc", slot: { side: true }, w: 120 },
@@ -79,6 +83,7 @@ export const ZONES: readonly ZoneDef[] = [
   { id: "dmz", name: { fr: "DMZ" }, row: 0, x: 735, w: 160 },
   { id: "admin", name: { fr: "Administration" }, row: 1, x: 410, w: 148 },
   { id: "data", name: { fr: "Sauvegardes" }, row: 1, x: 590, w: 200 },
+  { id: "ot", name: { fr: "Atelier (OT)" }, row: 1, x: 70, w: 300 },
 ];
 export const FLAT_ZONE_NAME: Txt = { fr: "Réseau interne, non cloisonné" };
 export const SIDE_ZONE_NAME: Txt = { fr: "Supervision et reprise" };
@@ -105,6 +110,12 @@ export const FLOWS: readonly FlowDef[] = [
   { id: "sites", type: "flux", path: ["branches", "wan", "firewall"], label: { fr: "Liaison entre les sites" } },
   { id: "remote", type: "flux", path: ["remoteUsers", "remote", "firewall", "switch", "compute"], requires: ["remote"], label: { fr: "Télétravail" } },
   { id: "wifi", type: "flux", path: ["wifi", "switch"], label: { fr: "Wi-Fi" } },
+  { id: "saas", type: "flux", path: ["internet", "cloudApps"], label: { fr: "Accès aux applications en ligne" } },
+  { id: "saas-remote", type: "flux", path: ["remoteUsers", "cloudApps"], label: { fr: "Applications en ligne depuis le domicile" } },
+  { id: "iaas", type: "flux", path: ["internet", "iaas"], label: { fr: "Services hébergés dans le cloud" } },
+  { id: "ot-gw", type: "flux", path: ["switch", "otgw", "plc"], requires: ["otgw"], label: { fr: "Flux bureau ↔ atelier, filtrés" } },
+  { id: "ot-direct", type: "flux", path: ["switch", "plc"], unless: ["otgw"], risky: true, label: { fr: "Atelier joignable directement depuis le bureau" } },
+  { id: "auth-saas", type: "authentification", path: ["cloudApps", "idp"], label: { fr: "Fédération des identités" } },
   { id: "auth-users", type: "authentification", path: ["postes", "idp"], label: { fr: "Connexion des utilisateurs" } },
   { id: "auth-remote", type: "authentification", path: ["remote", "idp"], label: { fr: "Connexion à distance" } },
   { id: "admin", type: "administration", path: ["bastion", "compute"], label: { fr: "Administration via le bastion" } },
@@ -114,6 +125,8 @@ export const FLOWS: readonly FlowDef[] = [
   { id: "logs-siem", type: "supervision", path: ["logs", "siem"], label: { fr: "Collecte vers le SIEM" } },
   { id: "siem-soc", type: "supervision", path: ["siem", "soc"], label: { fr: "Alertes vers le SOC" } },
   { id: "ndr-siem", type: "supervision", path: ["ndr", "siem"], label: { fr: "Détections réseau" } },
+  { id: "logs-saas", type: "supervision", path: ["cloudApps", "logs"], label: { fr: "Journaux d'audit du SaaS" } },
+  { id: "logs-iaas", type: "supervision", path: ["iaas", "logs"], label: { fr: "Journaux du cloud" } },
   { id: "backup", type: "sauvegarde", path: ["compute", "backup"], label: { fr: "Sauvegarde des serveurs" } },
   { id: "replica", type: "sauvegarde", path: ["backup", "drsite"], label: { fr: "Copie vers le site de secours" } },
 ];
