@@ -1,6 +1,6 @@
 # Configurateur d'infrastructure
 
-Page `/fr/configurateur/`, dans le menu principal et le sitemap. Disponible en français ; `/en/configurateur/` affiche la version française avec un bandeau.
+Pages `/fr/configurateur/` et `/en/configurateur/`, dans le menu principal et le sitemap.
 
 Trois modes : **Configurer**, **Analyser** et **Simuler**.
 
@@ -12,13 +12,15 @@ Trois modes : **Configurer**, **Analyser** et **Simuler**.
 | `src/data/configurateur/presets.ts` | Profils prêts à l'emploi, options du profil de risque, prérequis |
 | `src/data/configurateur/topology.ts` | Nœuds, zones et flux de la vue réseau |
 | `src/data/configurateur/attacks.ts` | Scénarios d'attaque |
-| `src/data/configurateur/frameworks.ts` | Référentiels (NIS2, hygiène ANSSI) |
+| `src/data/configurateur/frameworks.ts` | Référentiels (NIS2, hygiène ANSSI en 42 mesures), avec la justification de chaque correspondance |
+| `src/data/configurateur/en.ts` | Traduction anglaise des données, indexée par le texte français |
 | `src/lib/configurateur/types.ts` | Types |
 | `src/lib/configurateur/model.ts` | Coût, score, cible, prérequis (fonctions pures) |
 | `src/lib/configurateur/layout.ts` | Placement adaptatif de la vue réseau |
 | `src/lib/configurateur/attack.ts` | Moteur de simulation |
-| `src/lib/configurateur/indicators.ts` | Résistance, reprise, point faible, référentiels, budget |
-| `src/lib/configurateur/i18n.ts` | Textes d'interface |
+| `src/lib/configurateur/indicators.ts` | Résistance, reprise, point faible, référentiels, budget, feuille de route |
+| `src/lib/configurateur/share.ts` | Lien de partage (encodage dans le fragment d'URL) |
+| `src/lib/configurateur/i18n.ts` | Textes d'interface (français et anglais) |
 | `src/scripts/configurateur/app.ts` | Interface |
 | `src/scripts/configurateur/topology.ts` | Rendu SVG de la vue réseau |
 | `src/scripts/configurateur/pan.ts` | Zoom et déplacement au doigt |
@@ -27,9 +29,20 @@ Trois modes : **Configurer**, **Analyser** et **Simuler**.
 
 ## Modèle
 
-**8 couches** : 6 empilées (Périmètre, Réseau, Accès et identités, Postes, Serveurs, Données) et 2 transverses (Supervision, Résilience).
+**11 couches** :
 
-**28 briques**. Chacune a :
+- 8 empilées : Périmètre, Réseau, Accès et identités, Postes, Serveurs, Données, Cloud et SaaS, Industriel (OT) ;
+- 3 transverses : Supervision, Résilience, Organisation.
+
+La couche Industriel n'existe que pour un profil avec ateliers : sinon elle est masquée, ses briques sont à 0 et ne comptent ni dans le score ni dans le coût.
+
+**38 briques**, dont :
+
+- Cloud et SaaS : tenant SaaS, sauvegarde SaaS, hébergement IaaS ;
+- Industriel : passerelle IT/OT, détection OT ;
+- Organisation : pilotage, sensibilisation, revue des droits, inventaire, gestion de crise.
+
+Chacune a :
 
 - un **niveau** : 0 absent, 1 basique, 2 standard, 3 avancé ;
 - une **importance** dans sa couche : 1 utile, 2 importante, 3 essentielle ;
@@ -37,7 +50,9 @@ Trois modes : **Configurer**, **Analyser** et **Simuler**.
   - **redondance** : simple, doublé, doublé sur 2 sites ;
   - **hébergement** : sur site, cloud, service managé.
 
-**Configuration** = taille (utilisateurs, sites), profil de risque (secteur, sensibilité des données, exposition à Internet, NIS2), état de chaque brique, hypothèses (coût d'un ETP, durée d'amortissement).
+**Configuration** = taille (utilisateurs, sites), profil de risque (secteur, sensibilité des données, exposition à Internet, NIS2, part du cloud, ateliers industriels, exploitation infogérée), état de chaque brique, hypothèses (coût d'un ETP, durée d'amortissement).
+
+Une configuration relue (stockage local ou lien de partage) passe par `normalize()`, qui valide chaque champ du profil et chaque niveau.
 
 ## Règles de calcul
 
@@ -69,9 +84,9 @@ Les montants sont des fourchettes [min, max]. Le chiffre affiché est le milieu 
    - absent 0 %, basique 35 %, standard 70 %, avancé 100 % ;
    - divisée par 2 si un prérequis manque.
 2. **Score de couche** : moyenne des contributions, pondérée par l'importance des briques. Pour la Résilience : 60 % ses briques + 40 % la part des équipements critiques doublés (doublé compte 0,75, 2 sites compte 1).
-3. **Score global** : moyenne des couches, pondérée par le profil de risque.
+3. **Score global** : moyenne des couches, pondérée par le profil de risque, **plafonnée à 95** (`SCORE_CAP`) : aucune configuration n'est invulnérable.
 
-**Poids de base des couches** : 1, sauf Accès, Postes et Données à 1,2, et Serveurs à 0,8.
+**Poids de base des couches** : 1, sauf Accès, Postes, Données, Industriel et Organisation à 1,2, et Serveurs et Cloud à 0,8.
 
 **Ajouts selon le profil de risque :**
 
@@ -85,8 +100,12 @@ Les montants sont des fourchettes [min, max]. Le chiffre affiché est le milieu 
 | Commerce | Périmètre + 0,2 |
 | NIS2 entité importante | Supervision + 0,2, Résilience + 0,15 |
 | NIS2 entité essentielle | Supervision + 0,4, Résilience + 0,3 |
+| NIS2 (importante / essentielle) | Organisation + 0,2 / + 0,4 |
+| Part du cloud | Cloud + 0,8 × c, Périmètre − 0,2 × c, Réseau − 0,2 × c |
+| Industrie | Industriel + 0,3 |
+| Exploitation infogérée | Accès + 0,2, Organisation + 0,2 |
 
-`e` et `s` valent 0 si le niveau est faible, 0,5 s'il est moyen, 1 s'il est fort.
+`e`, `s` et `c` valent 0 si le niveau est faible, 0,5 s'il est moyen, 1 s'il est fort.
 
 ### Cible
 
@@ -175,13 +194,13 @@ Le bandeau sous le schéma affiche quatre indicateurs, calculés dans `src/lib/c
 | Indicateur | Ce qu'il mesure | Objectif |
 |---|---|---|
 | **Protection** | Score sur 100, avec les repères TPE, PME, ETI et Groupe | La cible du profil de risque |
-| **Résistance** | Scénarios d'attaque arrêtés (bloqués ou contenus), contre le profil d'attaquant choisi | La cible appliquée au nombre de scénarios (au moins 1) |
+| **Résistance** | Scénarios bloqués, et en plus les contenus, contre le profil d'attaquant choisi | La cible appliquée au nombre de scénarios (au moins 1) ; une attaque contenue compte pour moitié |
 | **Reprise** | Temps de reprise estimé, tiré de la sauvegarde, du plan de reprise et du site de secours | Selon le secteur, plafonné par NIS2 et la sensibilité |
 | **Coût** | Coût annuel complet, par utilisateur et en ETP | Le budget, s'il est fixé (mode Analyser) |
 
 Cliquer un indicateur ouvre « Comment c'est calculé » :
 
-- fonctions NIST pour la protection ;
+- les six fonctions du NIST CSF 2.0 pour la protection (Gouverner, Identifier, Protéger, Détecter, Réagir, Rétablir) ;
 - liste des scénarios pour la résistance ;
 - détail du calcul pour la reprise ;
 - répartition du coût par couche, en barres triées, plus lisibles qu'un anneau à 8 parts.
@@ -202,22 +221,35 @@ Cliquer un indicateur ouvre « Comment c'est calculé » :
 | Santé | 3 j |
 | Finance | 2 j |
 
+Deux étapes s'ajoutent entre le plan de reprise et le site de secours :
+
+| Étape | Absent | Basique | Standard | Avancé |
+|---|---|---|---|---|
+| Reconstruction de l'annuaire (ajoutée, selon le niveau de l'annuaire) | + 5 – 10 j | + 3 – 7 j | + 1 – 3 j | + 6 – 12 h |
+| Gestion de crise (coefficient) | — | × 0,95 | × 0,85 | × 0,7 |
+
+Avec un site de secours, la durée ne descend pas sous la reconstruction de l'annuaire, réduite par la gestion de crise.
+
+**Perte de données (RPO)**, affichée dans le détail : sans sauvegarde rien n'est récupérable ; basique 1 – 7 j ; standard 12 h – 1 j ; avancée 6 h – 1 j ; un site de secours tiède ramène à 1 – 6 h, actif-actif à quelques minutes.
+
 Les plafonds s'appliquent en plus : 5 j pour une entité NIS2 importante, 3 j pour une entité essentielle, 5 j pour des données très sensibles.
 
 **Aides.**
 
-- *Point faible* : la fonction NIST la plus faible, et la brique qui la relève au meilleur rapport gain / coût. Au survol, l'effet est prévisualisé ; au clic, la brique s'ouvre.
+- *Point faible* : la fonction NIST CSF la plus faible, et la brique qui la relève au meilleur rapport gain / coût. Au survol, l'effet est prévisualisé ; au clic, la brique s'ouvre.
 - *Référence* : épingle la configuration actuelle. Les écarts restent ensuite affichés à côté de chaque indicateur.
 - *Survol d'un niveau ou d'une correction* : les indicateurs montrent l'écart avant d'appliquer.
 
 ## Mode Analyser
 
-Il propose deux vues.
+Il propose trois vues.
 
-**Référentiels** (`src/data/configurateur/frameworks.ts`). On y trouve les mesures de NIS2 (article 21, § 2, points a à j) et du guide d'hygiène de l'ANSSI (chapitres I à IX).
+**Référentiels** (`src/data/configurateur/frameworks.ts`). On y trouve les mesures de NIS2 (article 21, § 2, points a à j) et les 42 mesures du guide d'hygiène de l'ANSSI, regroupées par chapitre (I à X).
 
-- Chaque mesure déclare les niveaux de briques qui la couvrent (`needs`).
-- Les mesures purement organisationnelles sont signalées comme hors du configurateur.
+- Chaque mesure déclare les niveaux de briques qui la couvrent (`needs`) et pourquoi (`why`), affiché sous la mesure.
+- Les mesures organisationnelles sont mesurées par la couche Organisation (pilotage, sensibilisation, revue des droits, inventaire, crise).
+- Trois mesures restent hors du configurateur : salles serveurs (26), sécurité physique des nomades (30), produits qualifiés (42).
+- Un chapitre entièrement couvert est replié ; son compteur reste visible.
 - Pour une mesure partielle ou manquante, « Mettre au niveau » ajoute le minimum, prérequis compris, avec son surcoût. L'effet est prévisualisé au survol.
 - Au survol d'une mesure, les briques concernées ressortent sur le schéma.
 
@@ -228,7 +260,23 @@ C'est une lecture simplifiée de la part technique, pas un audit de conformité.
 1. au-dessus du budget, il retire d'abord ce qui protège le moins par euro ;
 2. une fois sous le budget, il ajoute ce qui protège le plus par euro et tient dans la marge.
 
-La valeur est le score de protection + 4 × le nombre de scénarios arrêtés. Le calcul prend environ 10 à 20 ms. La proposition s'applique en un clic (annulable) ; ce n'est pas un optimum garanti. Une fois le budget fixé, l'indicateur Coût passe en vert ou en ambre.
+La valeur est le score de protection + 4 × la résistance (bloqués + moitié des contenus). Le calcul prend environ 10 à 20 ms. La proposition s'applique en un clic (annulable) ; ce n'est pas un optimum garanti. Une fois le budget fixé, l'indicateur Coût passe en vert ou en ambre.
+
+**Feuille de route** (`roadmap()`). À chaque pas, la montée d'un niveau (prérequis compris) qui fait le plus progresser la valeur par euro annuel ; la valeur ajoute à la précédente la reprise (objectif atteint, durée). On s'arrête quand protection, résistance et reprise atteignent leur objectif, ou après 14 étapes. Les étapes sont rangées en trois phases :
+
+1. *Rattraper* : tant que le score est sous la moitié du chemin vers la cible ;
+2. *Atteindre la cible* : jusqu'à la cible ;
+3. *Consolider* : résistance et reprise.
+
+Chaque étape donne son gain (points, attaques arrêtées) et son surcoût ; le survol prévisualise l'effet cumulé ; « Appliquer jusqu'ici » applique les étapes jusqu'à la fin de la phase.
+
+## Partage, export, comparaison
+
+Depuis « Mes configurations » :
+
+- **Lien de partage** : la configuration est encodée dans le fragment de l'URL (`#cfg=…`, JSON compact en base64url, `share.ts`). Rien n'est envoyé au serveur. À l'ouverture, elle remplace la configuration en cours (annulable) et le fragment disparaît de l'URL. Un lien collé dans une page déjà ouverte est pris en compte aussi.
+- **Export PDF** : une synthèse imprimable (profil, indicateurs, couches et niveaux, scénarios, référentiels, feuille de route, lien de partage) est ajoutée à la page le temps de l'impression ; le navigateur en fait un PDF.
+- **Comparer** : une version enregistrée face à la configuration en cours : les quatre indicateurs avec leur écart, et les briques dont le niveau diffère.
 
 ## Mode Simuler
 
@@ -267,7 +315,11 @@ Chaque étape se joue sur un nœud de la vue réseau et confronte l'attaque à l
 
 La simulation est volontairement déterministe : on voit exactement quelle brique change l'issue.
 
-**Scénarios.** Ils sont huit :
+**Scénarios conditionnels** (`when`). Un scénario peut ne valoir que pour certains profils : il n'apparaît alors ni dans la liste ni dans l'indicateur Résistance. `scenariosFor(config)` donne la liste applicable.
+
+**Techniques ATT&CK.** Chaque étape porte ses identifiants MITRE ATT&CK (`TECHNIQUES`, Enterprise, et ATT&CK for ICS pour l'atelier), cliquables dans le déroulé.
+
+**Scénarios.** Ils sont dix :
 
 - rançongiciel ;
 - session volée avec virement détourné (AiTM) ;
@@ -276,21 +328,25 @@ La simulation est volontairement déterministe : on voit exactement quelle briqu
 - portable volé ;
 - malveillance interne ;
 - déni de service ;
-- mots de passe réutilisés.
+- mots de passe réutilisés ;
+- arrêt de la production (profil avec ateliers) ;
+- fuite depuis le cloud (part du cloud moyenne ou forte).
 
 Résultats avec un attaquant opportuniste (B = bloquée, C = contenue, R = réussie) :
 
-| Profil | Rançon. | AiTM | Exposé | Presta. | Portable | Interne | DDoS | Mots de passe |
-|---|---|---|---|---|---|---|---|---|
-| TPE | R | R | R | R | R | R | R | R |
-| PME | C | R | R | B | B | R | R | B |
-| ETI | C | B | B | B | B | C | B | B |
-| Grand groupe | B | B | B | B | B | B | B | B |
-| Hôpital | C | B | B | B | R | C | C | B |
-| Collectivité | C | R | R | R | R | R | R | R |
-| Industriel | B | R | B | B | R | R | R | B |
-| Cabinet libéral | R | R | R | R | R | R | R | R |
-| Start-up 100 % cloud | B | B | B | B | B | R | R | B |
+| Profil | Rançon. | AiTM | Exposé | Presta. | Portable | Interne | DDoS | Mots de passe | Production | Cloud |
+|---|---|---|---|---|---|---|---|---|---|---|
+| TPE | R | R | R | R | R | R | R | R | — | R |
+| PME | C | B | R | B | B | R | R | B | — | R |
+| ETI | C | B | B | B | B | C | B | B | C | C |
+| Grand groupe | B | B | B | B | B | B | B | B | — | B |
+| Hôpital | C | B | B | B | R | C | C | B | — | C |
+| Collectivité | C | R | R | R | R | R | R | R | — | R |
+| Industriel | B | R | B | B | R | R | R | B | C | — |
+| Cabinet libéral | R | R | R | R | R | R | R | R | — | R |
+| Start-up 100 % cloud | B | B | B | B | B | R | R | B | — | B |
+
+« — » : scénario sans objet pour ce profil.
 
 **Liens d'entrée.** `/fr/configurateur/?sim=<id>` ouvre directement la simulation d'un scénario. Ce lien est utilisé à deux endroits :
 
@@ -299,17 +355,17 @@ Résultats avec un attaquant opportuniste (B = bloquée, C = contenue, R = réus
 
 ## Repères (profils par défaut)
 
-| Profil | Score | Cible | Résistance (opportuniste / très organisé) | Reprise | Coût annuel | ETP | NIS2 · Hygiène |
-|---|---|---|---|---|---|---|---|
-| TPE | 25 | 35 | 0/8 · 0/8 | ≈ 3 sem. | 14 – 18 k€ | 0,2 | 0/7 · 0/8 |
-| PME | 50 | 40 | 4/8 · 0/8 | 1 – 2 sem. | 99 – 156 k€ | 0,9 | 2/7 · 4/8 |
-| ETI | 68 | 55 | 8/8 · 0/8 | 1 – 2 j | 0,8 – 1,2 M€ | 5,9 | 7/7 · 8/8 |
-| Grand groupe | 100 | 76 | 8/8 · 8/8 | < 4 h | 13 – 24 M€ | 61 | 7/7 · 8/8 |
-| Hôpital | 59 | 69 | 7/8 · 0/8 | 1 – 2 j | 1,3 – 2,0 M€ | 10,4 | 4/7 · 5/8 |
-| Collectivité | 40 | 59 | 1/8 · 0/8 | 1 – 2 sem. | 230 – 376 k€ | 1,9 | 0/7 · 0/8 |
-| Industriel | 50 | 50 | 4/8 · 0/8 | ≈ 1 sem. | 273 – 411 k€ | 2,5 | 2/7 · 2/8 |
-| Cabinet libéral | 21 | 46 | 0/8 · 0/8 | 1 – 2 sem. | 9 – 15 k€ | 0,1 | 0/7 · 0/8 |
-| Start-up 100 % cloud | 50 | 45 | 6/8 · 4/8 | 1 – 2 sem. | 85 – 132 k€ | 0,8 | 3/7 · 5/8 |
+| Profil | Score | Cible | Résistance (bloqués + contenus, opportuniste · très organisé) | Reprise | Perte de données | Coût annuel | ETP | NIS2 · Hygiène |
+|---|---|---|---|---|---|---|---|---|
+| TPE | 25 | 35 | 0+0/9 · 0+0/9 | 3 – 4 sem. | 1 – 7 j | 16 – 21 k€ | 0,2 | 0/10 · 3/39 |
+| PME | 48 | 40 | 4+1/9 · 0+0/9 | 1 – 2 sem. | ≈ 1 j | 112 – 170 k€ | 1,1 | 2/10 · 18/39 |
+| ETI | 66 | 55 | 6+4/10 · 0+0/10 | 1 – 3 j | < 6 h | 0,9 – 1,5 M€ | 8,1 | 9/10 · 37/39 |
+| Grand groupe | 95 | 76 | 9+0/9 · 9+0/9 | < 8 h | < 1 h | 15 – 26 M€ | 76,5 | 10/10 · 39/39 |
+| Hôpital | 56 | 69 | 4+4/9 · 0+0/9 | 1 – 3 j | < 6 h | 1,6 – 2,3 M€ | 13,3 | 4/10 · 22/39 |
+| Collectivité | 38 | 59 | 0+1/9 · 0+0/9 | 1 – 2 sem. | ≈ 1 j | 251 – 397 k€ | 2,2 | 0/10 · 8/39 |
+| Industriel | 45 | 50 | 4+1/9 · 0+0/9 | 1 – 2 sem. | ≈ 1 j | 338 – 477 k€ | 3,4 | 1/10 · 14/39 |
+| Cabinet libéral | 20 | 46 | 0+0/9 · 0+0/9 | 1 – 3 sem. | ≈ 1 j | 10 – 16 k€ | 0,1 | 0/10 · 3/39 |
+| Start-up 100 % cloud | 55 | 45 | 7+0/9 · 4+0/9 | 1 – 2 sem. | ≈ 1 j | 107 – 165 k€ | 1,0 | 3/10 · 24/39 |
 
 Les coûts incluent le personnel et l'infrastructure de base (réseau, serveurs), pas seulement la sécurité.
 
@@ -327,10 +383,17 @@ Les coûts incluent le personnel et l'infrastructure de base (réseau, serveurs)
 2. Ajouter son niveau dans chaque profil de `PRESETS`. Une brique absente d'un profil y est au niveau 0.
 3. Ajouter ses prérequis éventuels dans `PREREQS`.
 4. Pour la vue réseau : un nœud dans `NODES` (avec son `slot`), ou une pastille sur un nœud existant.
-5. Pour les indicateurs : sa part dans les fonctions NIST (`FN_SHARE`, `indicators.ts`), et éventuellement une place dans `blockers` ou `detectors` d'un scénario, ou dans `needs` d'un référentiel.
+5. Pour les indicateurs : sa part dans les fonctions NIST CSF (`FN_SHARE`, `indicators.ts`), et éventuellement une place dans `blockers` ou `detectors` d'un scénario, ou dans `needs` d'un référentiel.
+6. Pour l'anglais : ses textes dans `EN` (`src/data/configurateur/en.ts`).
+
+## Version anglaise
+
+- **Interface** : le dictionnaire `en` de `i18n.ts` est typé comme le français ; une clé manquante ne compile pas.
+- **Données** : `tx()` prend le champ `en` d'un texte s'il existe, sinon la traduction indexée par le texte français dans `EN`, sinon le français. Modifier un texte français sans mettre `EN` à jour le fait donc retomber en français dans la version anglaise : à vérifier à chaque modification de données.
+- **Formats** : montants « €145k » en anglais, « 145 k€ » en français.
 
 ## Pistes non retenues pour l'instant
 
-- Version anglaise (prévue après la version française).
-- Comparaison de deux configurations côte à côte, feuille de route, coût sur 3 et 5 ans.
-- Partage par URL, export, mode présentation.
+- Coût sur 3 et 5 ans.
+- Mode présentation.
+- Comparaison de deux versions enregistrées entre elles (aujourd'hui : une version face à la configuration en cours).
