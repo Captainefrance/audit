@@ -15,7 +15,6 @@ const navItems = [
   ...((await architectureLive()) ? [{ path: "/architecture", label: t(lang, "nav.architecture") }] : []),
   { path: "/configurateur", label: t(lang, "nav.configurator") },
   { path: "/labo", label: t(lang, "nav.labo") },
-  { path: "/a-propos", label: t(lang, "nav.about") },
 ];
 
 const current = splitLocale(Astro.url.pathname).rest.replace(/\/$/, "") || "/";

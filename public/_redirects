@@ -1,0 +1,5 @@
+# Page À propos supprimée (2026-12) : renvoi vers l'accueil de la langue.
+/fr/a-propos /fr/ 301
+/fr/a-propos/ /fr/ 301
+/en/a-propos /en/ 301
+/en/a-propos/ /en/ 301

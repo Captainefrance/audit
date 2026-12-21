@@ -11,7 +11,7 @@ export default defineConfig({
     routing: { prefixDefaultLocale: true, redirectToDefaultLocale: false },
   },
   redirects: {
-    '/a-propos': '/fr/a-propos/',
+    '/a-propos': '/fr/',
     '/architecture': '/fr/architecture/',
     '/configurateur': '/fr/configurateur/',
   },
