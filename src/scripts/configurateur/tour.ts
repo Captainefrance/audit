@@ -57,20 +57,46 @@ export function startTour(steps: TourStep[], labels: TourLabels, signal: AbortSi
   addEventListener("scroll", place, { signal: local.signal, passive: true, capture: true });
   addEventListener("keydown", (e) => { if (e.key === "Escape") close(true); }, { signal: local.signal });
 
+  const phone = matchMedia("(max-width: 699px)");
+  /** Surface commune de deux rectangles. */
+  const overlap = (a: { left: number; top: number; right: number; bottom: number }, b: DOMRect) =>
+    Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+
   function place() {
     const t = steps[i]?.target();
     if (!t) return;
     const r = t.getBoundingClientRect();
+    if (ring) Object.assign(ring.style, { left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px` });
+    // Téléphone : bulle fixe en bas de l'écran, elle ne masque pas les commandes du haut.
+    box.toggleAttribute("data-docked", phone.matches);
+    if (phone.matches) {
+      box.style.left = "";
+      box.style.top = "";
+      // La cible ne doit pas finir sous la bulle.
+      const free = innerHeight - box.offsetHeight - 24;
+      if (r.bottom > free) scrollBy({ top: r.bottom - free });
+      return;
+    }
     const bw = box.offsetWidth;
     const bh = box.offsetHeight;
-    const below = r.bottom + bh + 18 < innerHeight;
-    const left = Math.min(Math.max(12, r.left + r.width / 2 - bw / 2), innerWidth - bw - 12);
-    const top = below ? r.bottom + 12 : Math.max(12, r.top - bh - 12);
-    box.style.left = `${left}px`;
-    box.style.top = `${top}px`;
-    box.dataset.side = below ? "below" : "above";
-    arrow.style.left = `${Math.min(Math.max(16, r.left + r.width / 2 - left), bw - 16)}px`;
-    if (ring) Object.assign(ring.style, { left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px` });
+    const cx = Math.min(Math.max(12, r.left + r.width / 2 - bw / 2), innerWidth - bw - 12);
+    const cy = Math.min(Math.max(12, r.top + r.height / 2 - bh / 2), innerHeight - bh - 12);
+    const spots = [
+      { side: "below", left: cx, top: r.bottom + 12 },
+      { side: "above", left: cx, top: r.top - bh - 12 },
+      { side: "left", left: r.left - bw - 14, top: cy },
+      { side: "right", left: r.right + 14, top: cy },
+    ].filter((p) => p.left >= 8 && p.top >= 8 && p.left + bw <= innerWidth - 8 && p.top + bh <= innerHeight - 8);
+    // Les cibles des autres étapes restent visibles : on garde l'emplacement qui en couvre le moins.
+    const avoid = steps.map((st, k) => (k === i ? null : st.target()?.getBoundingClientRect())).filter((x): x is DOMRect => !!x);
+    const cost = (p: { left: number; top: number }) => avoid.reduce((sum, a) => sum + overlap({ left: p.left, top: p.top, right: p.left + bw, bottom: p.top + bh }, a), 0);
+    const best = spots.length ? spots.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : { side: "below", left: cx, top: Math.min(r.bottom + 12, innerHeight - bh - 12) };
+    box.style.left = `${best.left}px`;
+    box.style.top = `${best.top}px`;
+    box.dataset.side = best.side;
+    const vertical = best.side === "below" || best.side === "above";
+    arrow.style.left = vertical ? `${Math.min(Math.max(16, r.left + r.width / 2 - best.left), bw - 16)}px` : "";
+    arrow.style.top = vertical ? "" : `${Math.min(Math.max(16, r.top + r.height / 2 - best.top), bh - 16)}px`;
   }
 
   let stepCtl: AbortController | null = null;
@@ -106,6 +132,18 @@ export function startTour(steps: TourStep[], labels: TourLabels, signal: AbortSi
     if (persist) onEnd();
   }
 
-  // Laisse l'entrée du configurateur se jouer avant la première bulle.
-  setTimeout(() => { if (!signal.aborted) go(0); }, motion ? 900 : 100);
+  // Première bulle après 3 s sans action : le visiteur regarde d'abord la page.
+  let idle = 0;
+  const arm = () => {
+    clearTimeout(idle);
+    idle = window.setTimeout(() => {
+      if (signal.aborted || i >= 0) return;
+      waitCtl.abort();
+      go(0);
+    }, 3000);
+  };
+  const waitCtl = new AbortController();
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(ev, arm, { signal: waitCtl.signal, passive: true });
+  signal.addEventListener("abort", () => { clearTimeout(idle); waitCtl.abort(); }, { once: true });
+  arm();
 }
