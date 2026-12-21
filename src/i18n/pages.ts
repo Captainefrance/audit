@@ -7,8 +7,8 @@ import type { Lang } from "./index";
  */
 export const pageTranslations = {
   home: ["fr", "en"],
-  about: ["fr"],
   news: ["fr", "en"],
   labo: ["fr", "en"],
   configurateur: ["fr", "en"],
+  outils: ["fr", "en"],
 } as const satisfies Record<string, readonly Lang[]>;

@@ -19,10 +19,10 @@ export async function GET(context: APIContext) {
 
   const pages: Page[] = [
     same("/", pageTranslations.home),
-    same("/a-propos/", pageTranslations.about),
     same("/news/", pageTranslations.news),
     same("/labo/", pageTranslations.labo),
     same("/configurateur/", pageTranslations.configurateur),
+    same("/outils/", pageTranslations.outils),
     same("/outils/annuaire/", ["fr", "en"]),
   ];
   if (await architectureLive()) pages.push(same("/architecture/", await architectureTranslations()));
